@@ -1,0 +1,146 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0e0e0c;
+  --color-surface: #171714;
+  --color-raised: #242420;
+  --color-fg: #f4f1ea;
+  --color-muted: #b7b2a8;
+  --color-faint: #8f8a80;
+  --color-line: #2e2e28;
+  --color-accent: #efece4;
+  --color-accent-fg: #141412;
+  --color-ink: #141412;
+  --color-danger: #c98680;
+  --color-mark-sage: #8aa584;
+  --color-mark-sea: #7aa8a4;
+  --color-mark-slate: #8b9bb0;
+  --color-mark-clay: #b08978;
+  --color-mark-rose: #b58b93;
+
+  --font-display: "Fraunces", "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+  --font-sans: "Outfit", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.875rem;
+  --radius-2xl: 2.25rem;
+
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    color-scheme: dark;
+    background: var(--color-bg);
+  }
+
+  body {
+    min-height: 100dvh;
+    overflow-x: hidden;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-fg);
+    outline-offset: 2px;
+  }
+
+  button:focus:not(:focus-visible),
+  input:focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-fg) 22%, transparent);
+    color: var(--color-fg);
+  }
+
+  input[type="date"] {
+    color-scheme: dark;
+  }
+}
+
+.press {
+  transition: transform 150ms var(--ease-smooth);
+}
+
+.press:active {
+  transform: scale(0.98);
+}
+
+.bar {
+  transition: width 250ms var(--ease-smooth);
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+dialog.sheet {
+  margin: auto;
+  width: min(28rem, calc(100% - 2rem));
+  max-width: calc(100% - 2rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
+}
+
+dialog.sheet::backdrop {
+  background: color-mix(in oklab, var(--color-bg) 72%, transparent);
+}
+
+dialog.sheet .panel {
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+}
+
+@media (max-width: 40rem) {
+  dialog.sheet {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    margin: auto 0 0;
+  }
+
+  dialog.sheet .panel {
+    max-height: 92dvh;
+    border-bottom-right-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press,
+  .bar {
+    transition: none;
+  }
+
+  .press:active {
+    transform: none;
+  }
+}
