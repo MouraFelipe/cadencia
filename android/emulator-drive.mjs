@@ -243,8 +243,8 @@ async function createHabit(page) {
     button.click();
     return "ok";
   })()`);
-  if (saved !== "ok") throw new Error(saved);
-  await waitText(page, "Editar Ler");
+  if (saved !== "ok") throw new Error(String(saved));
+  await waitLabel(page, "Editar Ler");
 }
 
 function relaunch() {
