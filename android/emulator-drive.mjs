@@ -79,13 +79,19 @@ function summarize(xml) {
     .join(" | ");
 }
 
-function tap(node) {
+function centerOf(node) {
   const bounds = node.bounds ?? "";
   const match = bounds.match(/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/);
   if (!match) throw new Error(`nó sem bounds: ${labelOf(node)}`);
-  const x = Math.round((Number(match[1]) + Number(match[3])) / 2);
-  const y = Math.round((Number(match[2]) + Number(match[4])) / 2);
-  adb(["shell", "input", "tap", String(x), String(y)]);
+  return {
+    x: Math.round((Number(match[1]) + Number(match[3])) / 2),
+    y: Math.round((Number(match[2]) + Number(match[4])) / 2),
+  };
+}
+
+function tap(node) {
+  const point = centerOf(node);
+  adb(["shell", "input", "tap", String(point.x), String(point.y)]);
 }
 
 function tapMatching(xml, pattern) {
@@ -319,10 +325,31 @@ async function pickImport() {
     }
     const choice = xml ? chooseImportFile(xml) : null;
     if (choice) {
-      note(choice.kind === "list" ? "toque em lista" : `toque no arquivo ${choice.node.text || labelOf(choice.node)}`);
-      tap(choice.node);
-      await sleep(choice.kind === "list" ? 700 : 900);
-      if (choice.kind === "file" && currentFocus().includes(PKG)) return;
+      if (choice.kind === "list") {
+        note("toque em lista");
+        tap(choice.node);
+        await sleep(700);
+        continue;
+      }
+      const point = centerOf(choice.node);
+      note(`pressiona o arquivo ${choice.node.text || labelOf(choice.node)} ${point.x},${point.y}`);
+      adb(["shell", "input", "swipe", String(point.x), String(point.y), String(point.x), String(point.y), "300"]);
+      await sleep(400);
+      adb(["shell", "input", "keyevent", "66"]);
+      await sleep(400);
+      adb(["shell", "input", "keyevent", "23"]);
+      await sleep(700);
+      if (currentFocus().includes(PKG)) return;
+      let again = "";
+      try {
+        again = dumpUi();
+      } catch {
+        again = "";
+      }
+      if (again && tapMatching(again, /(^|\s)(Select|Open|Choose|Done|OK|Selecionar|Abrir)(\s|$)/i)) {
+        await sleep(800);
+        if (currentFocus().includes(PKG)) return;
+      }
       continue;
     }
     if (xml && tapMatching(xml, /^(Downloads|Download|Recent|Recents|Files|Arquivos|Open|Select|Abrir|Selecionar)$/)) {

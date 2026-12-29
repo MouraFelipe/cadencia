@@ -43,7 +43,7 @@ describe("10 Android simulado", () => {
     expect(workflow).not.toContain("keytool");
     expect(workflow).not.toMatch(/upload-artifact[\s\S]*app-debug/);
     expect(activity).toContain("void openText()");
-    expect(activity).toContain("ACTION_OPEN_DOCUMENT");
+    expect(activity).toContain("ACTION_GET_CONTENT");
     expect(activity).toContain("JSONObject.quote");
   });
 
@@ -62,5 +62,12 @@ describe("10 Android simulado", () => {
     expect(choose).toContain("preview_icon");
     expect(choose).toContain("/title");
     expect(choose).not.toContain("540");
+  });
+
+  it("abre o arquivo do seletor com um toque longo e o teclado", () => {
+    const pick = drive.slice(drive.indexOf("async function pickImport"), drive.indexOf("async function exportedFile"));
+    expect(pick).toContain("swipe");
+    expect(pick).toContain('keyevent", "66"');
+    expect(pick).toContain('keyevent", "23"');
   });
 });
