@@ -27,25 +27,32 @@ type HabitState = {
   replaceAll: (habits: Habit[], checks: CheckMap) => void;
 };
 
-function sanitizeChecks(value: unknown, habits: readonly Habit[]): CheckMap {
-  if (!value || typeof value !== "object") return {};
+function sanitizeChecks(value: unknown, habits: readonly Habit[]): { checks: CheckMap; dropped: boolean } {
+  if (value == null) return { checks: {}, dropped: false };
+  if (typeof value !== "object" || Array.isArray(value)) return { checks: {}, dropped: true };
   const source = value as Record<string, unknown>;
   const allowed = new Set(habits.map((habit) => habit.id));
   const checks: CheckMap = {};
+  let dropped = false;
   for (const id of allowed) {
+    if (!(id in source) || source[id] == null) continue;
     const dates = source[id];
-    if (!Array.isArray(dates)) continue;
-    const unique = [
-      ...new Set(
-        dates.filter(
-          (date): date is string =>
-            typeof date === "string" && isDateKey(date),
-        ),
-      ),
-    ].sort();
+    if (!Array.isArray(dates)) {
+      dropped = true;
+      continue;
+    }
+    const unique: string[] = [];
+    for (const date of dates) {
+      if (typeof date === "string" && isDateKey(date)) {
+        if (!unique.includes(date)) unique.push(date);
+      } else {
+        dropped = true;
+      }
+    }
+    unique.sort();
     if (unique.length > 0) checks[id] = unique;
   }
-  return checks;
+  return { checks, dropped };
 }
 
 const WRITE_ERROR = "Não foi possível salvar neste aparelho.";
@@ -200,7 +207,8 @@ function normalizeHabits(value: unknown): { habits: Habit[]; dropped: boolean } 
 function normalizePersisted(state: unknown): { habits: Habit[]; checks: CheckMap; dropped: boolean } {
   const raw = (state ?? {}) as { habits?: unknown; checks?: unknown };
   const { habits, dropped } = normalizeHabits(raw.habits);
-  return { habits, checks: sanitizeChecks(raw.checks, habits), dropped };
+  const checks = sanitizeChecks(raw.checks, habits);
+  return { habits, checks: checks.checks, dropped: dropped || checks.dropped };
 }
 
 const storage = {

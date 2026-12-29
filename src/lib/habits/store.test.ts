@@ -192,6 +192,19 @@ describe("P0-6 marcações antigas continuam gravadas", () => {
     expect(useHabits.getState().checks.abc).toEqual(["2026-12-01", "2026-12-10"]);
     expect(readRecovery()).toBeNull();
   });
+
+  it("guarda uma cópia quando descarta marcação inválida", async () => {
+    const raw = envelope({
+      habits: [{ id: "abc", name: "Ler", mark: "sage", createdOn: "2026-12-01" }],
+      checks: { abc: ["2026-12-01", "ontem"] },
+    });
+    localStorage.setItem(STORAGE_KEY, raw);
+    await useHabits.persist.rehydrate();
+    expect(useHabits.getState().habits[0]?.name).toBe("Ler");
+    expect(useHabits.getState().checks.abc).toEqual(["2026-12-01"]);
+    expect(readRecovery()).toBe(raw);
+    expect(recoveryCanBeRead(raw)).toBe(false);
+  });
 });
 
 describe("id do hábito sem crypto.randomUUID", () => {
