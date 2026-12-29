@@ -74,6 +74,7 @@ export function useWriteError() {
 
 export const STORAGE_KEY = "cadencia-v1";
 export const RECOVERY_KEY = "cadencia-v1-recovery";
+export const RECOVERY_DISMISSED_KEY = "cadencia-v1-recovery-dismissed";
 export const SCHEMA_VERSION = 1;
 
 const recoveryListeners = new Set<() => void>();
@@ -91,6 +92,15 @@ export function readRecovery() {
   }
 }
 
+export function readRecoveryDismissed() {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(RECOVERY_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function subscribeRecovery(listener: () => void) {
   recoveryListeners.add(listener);
   return () => recoveryListeners.delete(listener);
@@ -100,20 +110,32 @@ export function useRecoveryRaw() {
   return useSyncExternalStore(subscribeRecovery, readRecovery, () => null);
 }
 
+/** Tela de recuperação: há cópia e a pessoa ainda não escolheu Continuar. */
+export function useRecoveryPrompt() {
+  return useSyncExternalStore(
+    subscribeRecovery,
+    () => (readRecoveryDismissed() ? null : readRecovery()),
+    () => null,
+  );
+}
+
 function quarantine(raw: string) {
   try {
-    if (localStorage.getItem(RECOVERY_KEY) == null) localStorage.setItem(RECOVERY_KEY, raw);
+    if (localStorage.getItem(RECOVERY_KEY) == null) {
+      localStorage.setItem(RECOVERY_KEY, raw);
+      localStorage.removeItem(RECOVERY_DISMISSED_KEY);
+    }
   } catch {
     /* a cópia é o melhor esforço; o app ainda abre */
   }
   notifyRecovery();
 }
 
-export function discardRecovery() {
+export function continueFromRecovery() {
   try {
-    localStorage.removeItem(RECOVERY_KEY);
+    localStorage.setItem(RECOVERY_DISMISSED_KEY, "1");
   } catch {
-    /* ignore */
+    /* a cópia continua; a tela pode voltar na próxima abertura */
   }
   notifyRecovery();
   const { habits, checks } = useHabits.getState();
@@ -125,6 +147,7 @@ export function restoreRecovery() {
   if (raw == null) return;
   localStorage.setItem(STORAGE_KEY, raw);
   localStorage.removeItem(RECOVERY_KEY);
+  localStorage.removeItem(RECOVERY_DISMISSED_KEY);
   notifyRecovery();
 }
 

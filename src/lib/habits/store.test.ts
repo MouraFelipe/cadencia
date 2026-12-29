@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseBackup, serializeBackup } from "./backup";
 import { currentStreak } from "./logic";
-import { discardRecovery, getWriteError, handleStorageEvent, readRecovery, STORAGE_KEY, useHabits } from "./store";
+import { continueFromRecovery, getWriteError, handleStorageEvent, readRecovery, readRecoveryDismissed, STORAGE_KEY, useHabits } from "./store";
 
 describe("P0-3 duas abas", () => {
   beforeEach(async () => {
@@ -125,11 +125,12 @@ describe("P0-5 leitura dos dados", () => {
     expect(readRecovery()).toBe(raw);
   });
 
-  it("continuar grava um arquivo válido e esquece a cópia", async () => {
+  it("continuar grava um arquivo válido e mantém a cópia original", async () => {
     localStorage.setItem(STORAGE_KEY, "{");
     await useHabits.persist.rehydrate();
-    discardRecovery();
-    expect(readRecovery()).toBeNull();
+    continueFromRecovery();
+    expect(readRecovery()).toBe("{");
+    expect(readRecoveryDismissed()).toBe(true);
     expect(() => JSON.parse(localStorage.getItem(STORAGE_KEY)!)).not.toThrow();
   });
 });

@@ -33,7 +33,7 @@ import {
   type MarkId,
 } from "./lib/habits/logic";
 import { parseBackup, saveFile, serializeBackup, type BackupData } from "./lib/habits/backup";
-import { discardRecovery, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryRaw, useWriteError } from "./lib/habits/store";
+import { continueFromRecovery, readRecovery, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryPrompt, useRecoveryRaw, useWriteError } from "./lib/habits/store";
 
 const MARK_CLASS: Record<MarkId, { bg: string; ring: string }> = {
   sage: { bg: "bg-mark-sage", ring: "ring-mark-sage" },
@@ -50,7 +50,7 @@ type View = "week" | "month";
 
 export function Tracker() {
   const ready = useHabitsHydrated();
-  const recovery = useRecoveryRaw();
+  const recovery = useRecoveryPrompt();
   if (!ready) return <Loading />;
   if (recovery) return <RecoveryScreen />;
   return <TrackerApp />;
@@ -266,9 +266,19 @@ function RecoveryScreen() {
       <section className="mt-8 rounded-lg bg-surface p-4">
         <h2 className="font-display text-3xl leading-tight tracking-tight">Não foi possível ler tudo</h2>
         <p className="mt-3 text-sm text-muted">
-          Guardamos uma cópia do que estava neste aparelho. Restaurar traz essa cópia de volta. Continuar fica com o que deu para aproveitar.
+          Guardamos uma cópia do que estava neste aparelho. Continuar fica com o que deu para aproveitar e a cópia original permanece aqui.
         </p>
         <div className="mt-6 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const raw = readRecovery();
+              if (raw != null) saveFile("cadencia-original.json", raw, "application/json");
+            }}
+            className="press h-12 rounded-full border border-line font-medium"
+          >
+            Exportar cópia
+          </button>
           <button
             type="button"
             onClick={() => {
@@ -281,7 +291,7 @@ function RecoveryScreen() {
           </button>
           <button
             type="button"
-            onClick={() => discardRecovery()}
+            onClick={() => continueFromRecovery()}
             className="press h-12 rounded-full border border-line font-medium"
           >
             Continuar
@@ -917,6 +927,7 @@ function BackupActions() {
   const habits = useHabits((state) => state.habits);
   const checks = useHabits((state) => state.checks);
   const replaceAll = useHabits((state) => state.replaceAll);
+  const original = useRecoveryRaw();
   const fileRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<BackupData | null>(null);
@@ -962,6 +973,15 @@ function BackupActions() {
         >
           Importar
         </button>
+        {original ? (
+          <button
+            type="button"
+            onClick={() => saveFile("cadencia-original.json", original, "application/json")}
+            className="press h-11 rounded-full border border-line px-4 text-sm font-medium"
+          >
+            Exportar cópia original
+          </button>
+        ) : null}
       </div>
       <input
         ref={fileRef}

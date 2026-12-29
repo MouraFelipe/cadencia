@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 async function createHabit(page: Page, name: string) {
   await page.getByRole("button", { name: "Criar hábito" }).click();
@@ -70,11 +71,22 @@ test("P0-5 JSON corrompido mostra a recuperação e continuar abre o app", async
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Não foi possível ler tudo" })).toBeVisible();
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Exportar cópia" }).click();
+  const download = await downloadPromise;
+  expect(await readFile(await download.path(), "utf8")).toBe("{");
   await page.getByRole("button", { name: "Continuar" }).click();
   await expect(page.getByRole("heading", { name: "O que você repete" })).toBeVisible();
-  const raw = await page.evaluate(() => localStorage.getItem("cadencia-v1"));
-  expect(raw).not.toBe("{");
-  expect(JSON.parse(raw ?? "")).toMatchObject({ state: { habits: [] } });
+  const kept = await page.evaluate(() => ({
+    main: localStorage.getItem("cadencia-v1"),
+    copy: localStorage.getItem("cadencia-v1-recovery"),
+  }));
+  expect(kept.copy).toBe("{");
+  expect(kept.main).not.toBe("{");
+  expect(JSON.parse(kept.main ?? "")).toMatchObject({ state: { habits: [] } });
+  const again = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Exportar cópia original" }).click();
+  expect(await readFile(await (await again).path(), "utf8")).toBe("{");
 });
 
 test("P0-6 avançar Contar desde não apaga marcações já gravadas", async ({ page }) => {
