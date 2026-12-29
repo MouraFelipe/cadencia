@@ -88,17 +88,37 @@ public class MainActivity extends Activity {
         }
         if (requestCode == SAVE_REQUEST) {
             if (resultCode == RESULT_OK && data != null) writeSave(data.getData());
-            pendingSaveBody = null;
+            else pendingSaveBody = null;
         }
     }
 
+    private void notifySave(boolean ok) {
+        if (webView == null) return;
+        webView.post(() -> webView.evaluateJavascript(
+                "window.__cadenciaSaveResult&&window.__cadenciaSaveResult(" + (ok ? "true" : "false") + ")",
+                null));
+    }
+
     private void writeSave(Uri uri) {
-        if (uri == null || pendingSaveBody == null) return;
-        try (OutputStream out = getContentResolver().openOutputStream(uri)) {
-            if (out == null) return;
-            out.write(pendingSaveBody.getBytes(StandardCharsets.UTF_8));
-        } catch (IOException ignored) {
-            /* o usuário cancela ou o destino recusa */
+        String body = pendingSaveBody;
+        pendingSaveBody = null;
+        if (uri == null || body == null) {
+            notifySave(false);
+            return;
+        }
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) throw new IOException("sem destino");
+            out.write(bytes);
+            out.flush();
+            notifySave(true);
+        } catch (Exception error) {
+            try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out != null) out.flush();
+            } catch (Exception ignored) {
+                /* a segunda abertura em wt apaga a sobra de uma gravação pela metade */
+            }
+            notifySave(false);
         }
     }
 
@@ -115,6 +135,7 @@ public class MainActivity extends Activity {
                     startActivityForResult(intent, SAVE_REQUEST);
                 } catch (ActivityNotFoundException ignored) {
                     pendingSaveBody = null;
+                    notifySave(false);
                 }
             });
         }

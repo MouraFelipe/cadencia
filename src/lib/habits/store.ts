@@ -56,6 +56,7 @@ function sanitizeChecks(value: unknown, habits: readonly Habit[]): { checks: Che
 }
 
 const WRITE_ERROR = "Não foi possível salvar neste aparelho.";
+export const FILE_SAVE_ERROR = "Não foi possível salvar o arquivo.";
 
 let writeError: string | null = null;
 const writeListeners = new Set<() => void>();
@@ -73,6 +74,18 @@ function setWriteError(message: string | null) {
   if (writeError === message) return;
   writeError = message;
   for (const listener of writeListeners) listener();
+}
+
+export function reportFileSave(ok: boolean) {
+  if (ok) {
+    if (writeError === FILE_SAVE_ERROR) setWriteError(null);
+    return;
+  }
+  setWriteError(FILE_SAVE_ERROR);
+}
+
+if (typeof window !== "undefined") {
+  (window as Window & { __cadenciaSaveResult?: (ok: boolean) => void }).__cadenciaSaveResult = reportFileSave;
 }
 
 export function useWriteError() {

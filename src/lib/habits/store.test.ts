@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseBackup, serializeBackup } from "./backup";
 import { currentStreak } from "./logic";
-import { continueFromRecovery, getWriteError, handleStorageEvent, readRecovery, readRecoveryDismissed, recoveryCanBeRead, restoreRecovery, STORAGE_KEY, useHabits } from "./store";
+import { continueFromRecovery, FILE_SAVE_ERROR, getWriteError, handleStorageEvent, readRecovery, readRecoveryDismissed, recoveryCanBeRead, reportFileSave, restoreRecovery, STORAGE_KEY, useHabits } from "./store";
+
+describe("6 falha ao salvar o arquivo", () => {
+  it("avisa e limpa o aviso se a gravação seguinte funciona", () => {
+    reportFileSave(false);
+    expect(getWriteError()).toBe(FILE_SAVE_ERROR);
+    reportFileSave(true);
+    expect(getWriteError()).toBeNull();
+  });
+});
 
 describe("P0-3 duas abas", () => {
   beforeEach(async () => {
