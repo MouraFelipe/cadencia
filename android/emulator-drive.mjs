@@ -61,6 +61,14 @@ function labelOf(node) {
   return `${node.text ?? ""} ${node["content-desc"] ?? ""}`.replace(/\s+/g, " ").trim();
 }
 
+function summarize(xml) {
+  return nodes(xml)
+    .map((item) => labelOf(item) || item["resource-id"] || "")
+    .filter(Boolean)
+    .slice(0, 25)
+    .join(" | ");
+}
+
 function tap(node) {
   const bounds = node.bounds ?? "";
   const match = bounds.match(/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/);
@@ -224,7 +232,7 @@ async function createHabit(page) {
   await clickButton(page, "Criar hábito");
   await waitText(page, "Novo hábito");
   const saved = await page.evaluate(`(async () => {
-    const input = document.querySelector("input");
+    const input = [...document.querySelectorAll("input")].find((item) => item.type === "text");
     if (!input) return "sem campo";
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
     setter.call(input, "Ler");
@@ -251,8 +259,9 @@ async function pickSave() {
     if (tapMatching(xml, /(^|\s)(Save|Salvar)(\s|$)|menu_save|action_menu_save/i)) return;
     await sleep(500);
   }
-  writeFileSync("android/emulator-ui.xml", dumpUi());
-  throw new Error("não achei o botão de salvar o arquivo");
+  const xml = dumpUi();
+  writeFileSync("android/emulator-ui.xml", xml);
+  throw new Error(`não achei o botão de salvar o arquivo\n${summarize(xml)}`);
 }
 
 async function pickImport() {
@@ -280,8 +289,9 @@ async function pickImport() {
     }
     await sleep(500);
   }
-  writeFileSync("android/emulator-ui.xml", dumpUi());
-  throw new Error("não achei cadencia.json para importar");
+  const xml = dumpUi();
+  writeFileSync("android/emulator-ui.xml", xml);
+  throw new Error(`não achei cadencia.json para importar\n${summarize(xml)}`);
 }
 
 async function exportedFile() {
