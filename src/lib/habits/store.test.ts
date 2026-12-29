@@ -162,3 +162,27 @@ describe("P0-6 marcações antigas continuam gravadas", () => {
     expect(readRecovery()).toBeNull();
   });
 });
+
+describe("id do hábito sem crypto.randomUUID", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    useHabits.setState({ habits: [], checks: {} });
+    await useHabits.persist.rehydrate();
+  });
+
+  it("grava um hábito em página http, onde randomUUID não existe", () => {
+    const cryptoObj = globalThis.crypto;
+    const original = cryptoObj.randomUUID;
+    Object.defineProperty(cryptoObj, "randomUUID", { value: undefined, configurable: true });
+    try {
+      useHabits.getState().addHabit("Ler", "sage", "2026-12-01");
+      const id = useHabits.getState().habits.at(-1)?.id ?? "";
+      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+      useHabits.getState().addHabit("Correr", "sea", "2026-12-01");
+      const second = useHabits.getState().habits.at(-1)?.id ?? "";
+      expect(second).not.toBe(id);
+    } finally {
+      Object.defineProperty(cryptoObj, "randomUUID", { value: original, configurable: true });
+    }
+  });
+});

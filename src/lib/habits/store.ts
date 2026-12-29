@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import {
+  createId,
   isDateKey,
   isMarkId,
   todayKey,
@@ -228,7 +229,7 @@ export const useHabits = create<HabitState>()(
         const today = todayKey();
         const start = isDateKey(createdOn) && createdOn <= today ? createdOn : today;
         const habit: Habit = {
-          id: crypto.randomUUID(),
+          id: createId(),
           name: trimmed,
           mark,
           createdOn: start,
