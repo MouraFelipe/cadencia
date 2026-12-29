@@ -142,9 +142,23 @@ export function continueFromRecovery() {
   useHabits.setState({ habits, checks });
 }
 
+export function recoveryCanBeRead(raw: string): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return false;
+  }
+  if (!parsed || typeof parsed !== "object") return false;
+  const envelope = parsed as { state?: unknown; version?: unknown };
+  const version = typeof envelope.version === "number" ? envelope.version : 0;
+  if (version > SCHEMA_VERSION) return false;
+  return !normalizePersisted(envelope.state).dropped;
+}
+
 export function restoreRecovery() {
   const raw = readRecovery();
-  if (raw == null) return;
+  if (raw == null || !recoveryCanBeRead(raw)) return;
   localStorage.setItem(STORAGE_KEY, raw);
   localStorage.removeItem(RECOVERY_KEY);
   localStorage.removeItem(RECOVERY_DISMISSED_KEY);

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseBackup, serializeBackup } from "./backup";
 import { currentStreak } from "./logic";
-import { continueFromRecovery, getWriteError, handleStorageEvent, readRecovery, readRecoveryDismissed, STORAGE_KEY, useHabits } from "./store";
+import { continueFromRecovery, getWriteError, handleStorageEvent, readRecovery, readRecoveryDismissed, recoveryCanBeRead, restoreRecovery, STORAGE_KEY, useHabits } from "./store";
 
 describe("P0-3 duas abas", () => {
   beforeEach(async () => {
@@ -132,6 +132,35 @@ describe("P0-5 leitura dos dados", () => {
     expect(readRecovery()).toBe("{");
     expect(readRecoveryDismissed()).toBe(true);
     expect(() => JSON.parse(localStorage.getItem(STORAGE_KEY)!)).not.toThrow();
+  });
+
+  it("só restaura uma cópia que este app consegue ler", async () => {
+    const good = envelope({
+      habits: [{ id: "abc", name: "Ler", mark: "sage", createdOn: "2026-12-20" }],
+      checks: { abc: ["2026-12-20"] },
+    });
+    expect(recoveryCanBeRead(good)).toBe(true);
+    expect(recoveryCanBeRead("{")).toBe(false);
+    expect(recoveryCanBeRead(envelope({ habits: [], checks: {} }, 99))).toBe(false);
+    expect(
+      recoveryCanBeRead(
+        envelope({
+          habits: [{ id: "", name: "Quebrado", mark: "sage", createdOn: "2026-12-20" }],
+          checks: {},
+        }),
+      ),
+    ).toBe(false);
+
+    localStorage.setItem(STORAGE_KEY, good);
+    localStorage.setItem("cadencia-v1-recovery", "{");
+    restoreRecovery();
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(good);
+    expect(readRecovery()).toBe("{");
+
+    localStorage.setItem("cadencia-v1-recovery", good);
+    restoreRecovery();
+    expect(readRecovery()).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEY)).toBe(good);
   });
 });
 

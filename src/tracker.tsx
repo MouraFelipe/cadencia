@@ -33,7 +33,7 @@ import {
   type MarkId,
 } from "./lib/habits/logic";
 import { parseBackup, saveFile, serializeBackup, type BackupData } from "./lib/habits/backup";
-import { continueFromRecovery, readRecovery, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryPrompt, useRecoveryRaw, useWriteError } from "./lib/habits/store";
+import { continueFromRecovery, readRecovery, recoveryCanBeRead, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryPrompt, useRecoveryRaw, useWriteError } from "./lib/habits/store";
 
 const MARK_CLASS: Record<MarkId, { bg: string; ring: string }> = {
   sage: { bg: "bg-mark-sage", ring: "ring-mark-sage" },
@@ -260,6 +260,8 @@ function Shell({ children, pad = false }: { children: ReactNode; pad?: boolean }
 }
 
 function RecoveryScreen() {
+  const raw = readRecovery();
+  const canRestore = raw != null && recoveryCanBeRead(raw);
   return (
     <Shell>
       <h1 className="text-sm font-medium text-faint">Cadência</h1>
@@ -272,23 +274,25 @@ function RecoveryScreen() {
           <button
             type="button"
             onClick={() => {
-              const raw = readRecovery();
-              if (raw != null) saveFile("cadencia-original.json", raw, "application/json");
+              const copy = readRecovery();
+              if (copy != null) saveFile("cadencia-original.json", copy, "application/json");
             }}
             className="press h-12 rounded-full border border-line font-medium"
           >
             Exportar cópia
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              restoreRecovery();
-              window.location.reload();
-            }}
-            className="press h-12 rounded-full bg-accent font-medium text-accent-fg"
-          >
-            Restaurar cópia
-          </button>
+          {canRestore ? (
+            <button
+              type="button"
+              onClick={() => {
+                restoreRecovery();
+                window.location.reload();
+              }}
+              className="press h-12 rounded-full bg-accent font-medium text-accent-fg"
+            >
+              Restaurar cópia
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => continueFromRecovery()}
