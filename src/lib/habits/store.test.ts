@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getWriteError, handleStorageEvent, useHabits } from "./store";
+import { discardRecovery, getWriteError, handleStorageEvent, readRecovery, STORAGE_KEY, useHabits } from "./store";
 
 describe("P0-3 duas abas", () => {
   beforeEach(async () => {
@@ -48,5 +48,86 @@ describe("P0-4 falha ao gravar", () => {
     } finally {
       Storage.prototype.setItem = original;
     }
+  });
+});
+
+function envelope(state: unknown, version = 0) {
+  return JSON.stringify({ state, version });
+}
+
+describe("P0-5 leitura dos dados", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useHabits.setState({ habits: [], checks: {} });
+  });
+
+  it("abre um arquivo da v1.0.0 sem perder hábito nem marcação", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      envelope({
+        habits: [{ id: "abc", name: "Ler", mark: "sage", createdOn: "2026-12-20" }],
+        checks: { abc: ["2026-12-20", "2026-12-21"] },
+      }),
+    );
+    await useHabits.persist.rehydrate();
+    expect(useHabits.getState().habits).toEqual([
+      { id: "abc", name: "Ler", mark: "sage", createdOn: "2026-12-20" },
+    ]);
+    expect(useHabits.getState().checks.abc).toEqual(["2026-12-20", "2026-12-21"]);
+    expect(readRecovery()).toBeNull();
+  });
+
+  it("troca cor desconhecida pela padrão e mantém o hábito", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      envelope({
+        habits: [{ id: "abc", name: "Ler", mark: "neon", createdOn: "2026-12-20" }],
+        checks: { abc: ["2026-12-20"] },
+      }),
+    );
+    await useHabits.persist.rehydrate();
+    expect(useHabits.getState().habits[0]).toMatchObject({ name: "Ler", mark: "sage" });
+    expect(readRecovery()).toBeNull();
+  });
+
+  it("guarda o original corrompido e ainda termina de carregar", async () => {
+    localStorage.setItem(STORAGE_KEY, "{");
+    await useHabits.persist.rehydrate();
+    expect(useHabits.persist.hasHydrated()).toBe(true);
+    expect(useHabits.getState().habits).toEqual([]);
+    expect(readRecovery()).toBe("{");
+  });
+
+  it("descarta hábito inválido sem apagar o original", async () => {
+    const raw = envelope({
+      habits: [
+        { id: "ok", name: "Ler", mark: "sea", createdOn: "2026-12-20" },
+        { id: "", name: "Quebrado", mark: "sage", createdOn: "2026-12-20" },
+      ],
+      checks: {},
+    });
+    localStorage.setItem(STORAGE_KEY, raw);
+    await useHabits.persist.rehydrate();
+    expect(useHabits.getState().habits.map((habit) => habit.name)).toEqual(["Ler"]);
+    expect(readRecovery()).toBe(raw);
+  });
+
+  it("não aplica uma versão que este app não conhece", async () => {
+    const raw = envelope(
+      { habits: [{ id: "abc", name: "Futuro", mark: "sage", createdOn: "2026-12-20" }], checks: {} },
+      99,
+    );
+    localStorage.setItem(STORAGE_KEY, raw);
+    await useHabits.persist.rehydrate();
+    expect(useHabits.getState().habits).toEqual([]);
+    expect(readRecovery()).toBe(raw);
+  });
+
+  it("continuar grava um arquivo válido e esquece a cópia", async () => {
+    localStorage.setItem(STORAGE_KEY, "{");
+    await useHabits.persist.rehydrate();
+    discardRecovery();
+    expect(readRecovery()).toBeNull();
+    expect(() => JSON.parse(localStorage.getItem(STORAGE_KEY)!)).not.toThrow();
   });
 });

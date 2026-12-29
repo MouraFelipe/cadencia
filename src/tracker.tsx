@@ -32,7 +32,7 @@ import {
   type Habit,
   type MarkId,
 } from "./lib/habits/logic";
-import { useHabits, useHabitsHydrated, useWriteError } from "./lib/habits/store";
+import { discardRecovery, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryRaw, useWriteError } from "./lib/habits/store";
 
 const MARK_CLASS: Record<MarkId, { bg: string; ring: string }> = {
   sage: { bg: "bg-mark-sage", ring: "ring-mark-sage" },
@@ -49,7 +49,9 @@ type View = "week" | "month";
 
 export function Tracker() {
   const ready = useHabitsHydrated();
+  const recovery = useRecoveryRaw();
   if (!ready) return <Loading />;
+  if (recovery) return <RecoveryScreen />;
   return <TrackerApp />;
 }
 
@@ -252,6 +254,39 @@ function Shell({ children, pad = false }: { children: ReactNode; pad?: boolean }
     <main className={cn("mx-auto min-h-dvh w-full max-w-xl px-4 pt-8", pad ? "pb-28" : "pb-10")}>
       {children}
     </main>
+  );
+}
+
+function RecoveryScreen() {
+  return (
+    <Shell>
+      <h1 className="text-sm font-medium text-faint">Cadência</h1>
+      <section className="mt-8 rounded-lg bg-surface p-4">
+        <h2 className="font-display text-3xl leading-tight tracking-tight">Não foi possível ler tudo</h2>
+        <p className="mt-3 text-sm text-muted">
+          Guardamos uma cópia do que estava neste aparelho. Restaurar traz essa cópia de volta. Continuar fica com o que deu para aproveitar.
+        </p>
+        <div className="mt-6 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              restoreRecovery();
+              window.location.reload();
+            }}
+            className="press h-12 rounded-full bg-accent font-medium text-accent-fg"
+          >
+            Restaurar cópia
+          </button>
+          <button
+            type="button"
+            onClick={() => discardRecovery()}
+            className="press h-12 rounded-full border border-line font-medium"
+          >
+            Continuar
+          </button>
+        </div>
+      </section>
+    </Shell>
   );
 }
 

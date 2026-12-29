@@ -25,20 +25,6 @@ type HabitState = {
   toggle: (id: string, date: string) => void;
 };
 
-function isHabit(value: unknown): value is Habit {
-  if (!value || typeof value !== "object") return false;
-  const habit = value as Habit;
-  return (
-    typeof habit.id === "string" &&
-    habit.id.length > 0 &&
-    typeof habit.name === "string" &&
-    habit.name.trim().length > 0 &&
-    isMarkId(habit.mark) &&
-    typeof habit.createdOn === "string" &&
-    isDateKey(habit.createdOn)
-  );
-}
-
 function sanitizeChecks(value: unknown, habits: readonly Habit[]): CheckMap {
   if (!value || typeof value !== "object") return {};
   const source = value as Record<string, unknown>;
@@ -86,14 +72,133 @@ export function useWriteError() {
   return useSyncExternalStore(subscribeWriteError, getWriteError, () => null);
 }
 
+export const STORAGE_KEY = "cadencia-v1";
+export const RECOVERY_KEY = "cadencia-v1-recovery";
+export const SCHEMA_VERSION = 1;
+
+const recoveryListeners = new Set<() => void>();
+
+function notifyRecovery() {
+  for (const listener of recoveryListeners) listener();
+}
+
+export function readRecovery() {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(RECOVERY_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeRecovery(listener: () => void) {
+  recoveryListeners.add(listener);
+  return () => recoveryListeners.delete(listener);
+}
+
+export function useRecoveryRaw() {
+  return useSyncExternalStore(subscribeRecovery, readRecovery, () => null);
+}
+
+function quarantine(raw: string) {
+  try {
+    if (localStorage.getItem(RECOVERY_KEY) == null) localStorage.setItem(RECOVERY_KEY, raw);
+  } catch {
+    /* a cópia é o melhor esforço; o app ainda abre */
+  }
+  notifyRecovery();
+}
+
+export function discardRecovery() {
+  try {
+    localStorage.removeItem(RECOVERY_KEY);
+  } catch {
+    /* ignore */
+  }
+  notifyRecovery();
+  const { habits, checks } = useHabits.getState();
+  useHabits.setState({ habits, checks });
+}
+
+export function restoreRecovery() {
+  const raw = readRecovery();
+  if (raw == null) return;
+  localStorage.setItem(STORAGE_KEY, raw);
+  localStorage.removeItem(RECOVERY_KEY);
+  notifyRecovery();
+}
+
+function normalizeHabits(value: unknown): { habits: Habit[]; dropped: boolean } {
+  if (value == null) return { habits: [], dropped: false };
+  if (!Array.isArray(value)) return { habits: [], dropped: true };
+  let dropped = false;
+  const habits: Habit[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") {
+      dropped = true;
+      continue;
+    }
+    const habit = item as { id?: unknown; name?: unknown; mark?: unknown; createdOn?: unknown };
+    const name = typeof habit.name === "string" ? habit.name.trim().slice(0, 48) : "";
+    if (
+      typeof habit.id !== "string" ||
+      habit.id.length === 0 ||
+      !name ||
+      typeof habit.createdOn !== "string" ||
+      !isDateKey(habit.createdOn)
+    ) {
+      dropped = true;
+      continue;
+    }
+    habits.push({
+      id: habit.id,
+      name,
+      mark: isMarkId(habit.mark) ? habit.mark : "sage",
+      createdOn: habit.createdOn,
+    });
+  }
+  return { habits, dropped };
+}
+
+function normalizePersisted(state: unknown): { habits: Habit[]; checks: CheckMap; dropped: boolean } {
+  const raw = (state ?? {}) as { habits?: unknown; checks?: unknown };
+  const { habits, dropped } = normalizeHabits(raw.habits);
+  return { habits, checks: sanitizeChecks(raw.checks, habits), dropped };
+}
+
 const storage = {
   getItem: (key: string) => {
     if (typeof window === "undefined") return null;
+    let raw: string | null;
     try {
-      return localStorage.getItem(key);
+      raw = localStorage.getItem(key);
     } catch {
       return null;
     }
+    if (raw == null) return null;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      quarantine(raw);
+      return null;
+    }
+    if (!parsed || typeof parsed !== "object") {
+      quarantine(raw);
+      return null;
+    }
+    const envelope = parsed as { state?: unknown; version?: unknown };
+    const version = typeof envelope.version === "number" ? envelope.version : 0;
+    if (version > SCHEMA_VERSION) {
+      quarantine(raw);
+      return null;
+    }
+    const normalized = normalizePersisted(envelope.state);
+    if (normalized.dropped) quarantine(raw);
+    return JSON.stringify({
+      state: { habits: normalized.habits, checks: normalized.checks },
+      version: SCHEMA_VERSION,
+    });
   },
   setItem: (key: string, value: string) => {
     if (typeof window === "undefined") return;
@@ -177,21 +282,22 @@ export const useHabits = create<HabitState>()(
       },
     }),
     {
-      name: "cadencia-v1",
+      name: STORAGE_KEY,
+      version: SCHEMA_VERSION,
       storage: createJSONStorage(() => storage),
       skipHydration: true,
       partialize: (state) => ({ habits: state.habits, checks: state.checks }),
+      migrate: (persisted) => normalizePersisted(persisted),
       merge: (persisted, current) => {
-        const raw = persisted as { habits?: unknown; checks?: unknown } | undefined;
-        const habits = Array.isArray(raw?.habits) ? raw.habits.filter(isHabit) : [];
-        return { ...current, habits, checks: sanitizeChecks(raw?.checks, habits) };
+        const normalized = normalizePersisted(persisted);
+        return { ...current, habits: normalized.habits, checks: normalized.checks };
       },
     },
   ),
 );
 
 export function handleStorageEvent(event: Pick<StorageEvent, "key">) {
-  if (event.key !== "cadencia-v1") return;
+  if (event.key !== STORAGE_KEY) return;
   void useHabits.persist.rehydrate();
 }
 
