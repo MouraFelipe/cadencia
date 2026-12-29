@@ -33,6 +33,7 @@ import {
   type MarkId,
 } from "./lib/habits/logic";
 import { parseBackup, saveFile, serializeBackup, type BackupData } from "./lib/habits/backup";
+import { attachDialogBack } from "./lib/habits/dialog-back";
 import { continueFromRecovery, readRecovery, recoveryCanBeRead, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryPrompt, useRecoveryRaw, useWriteError } from "./lib/habits/store";
 
 const MARK_CLASS: Record<MarkId, { bg: string; ring: string }> = {
@@ -626,28 +627,14 @@ function useDialogBack(onClose: () => void) {
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   useEffect(() => {
-    let pushed = false;
-    let closed = false;
-    const handle = window.setTimeout(() => {
-      history.pushState({ cadenciaDialog: true }, "");
-      pushed = true;
-    }, 0);
-    function onPop() {
-      if (closed) return;
-      closed = true;
-      pushed = false;
-      onCloseRef.current();
-    }
-    window.addEventListener("popstate", onPop);
-    return () => {
-      window.clearTimeout(handle);
-      window.removeEventListener("popstate", onPop);
-      const state = history.state as { cadenciaDialog?: boolean } | null;
-      if (pushed && !closed && state?.cadenciaDialog) {
-        closed = true;
-        history.back();
-      }
-    };
+    return attachDialogBack({
+      history,
+      onClose: () => onCloseRef.current(),
+      setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimeout: (id) => window.clearTimeout(id),
+      addEventListener: (type, fn) => window.addEventListener(type, fn),
+      removeEventListener: (type, fn) => window.removeEventListener(type, fn),
+    });
   }, []);
 }
 
