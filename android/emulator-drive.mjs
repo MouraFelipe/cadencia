@@ -37,18 +37,10 @@ function currentFocus() {
 }
 
 function dumpUi() {
-  let xml = "";
-  let last = "";
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    try {
-      adb(["shell", "uiautomator", "dump", "/sdcard/ui.xml"], { timeout: 20000 });
-      xml = adb(["exec-out", "cat", "/sdcard/ui.xml"]);
-      if (xml.includes("<hierarchy")) return xml;
-    } catch (error) {
-      last = error instanceof Error ? error.message : String(error);
-    }
-  }
-  throw new Error(`não foi possível ler a tela do Android\n${last}`);
+  adb(["shell", "timeout", "5", "uiautomator", "dump", "/sdcard/ui.xml"], { timeout: 8000 });
+  const xml = adb(["exec-out", "cat", "/sdcard/ui.xml"], { timeout: 8000 });
+  if (!xml.includes("<hierarchy")) throw new Error("tela sem hierarquia");
+  return xml;
 }
 
 function nodes(xml) {
@@ -279,32 +271,43 @@ async function pickSave() {
 
 async function pickImport() {
   await waitFocus((focus) => !focus.includes(PKG), "no seletor para importar");
-  for (let attempt = 0; attempt < 12; attempt += 1) {
+  note(currentFocus().trim());
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     if (currentFocus().includes(PKG)) return;
-    const xml = dumpUi();
-    const file = nodes(xml).find((item) => /cadencia.*\.json/i.test(labelOf(item)));
-    if (file) {
-      note(`toque no arquivo ${labelOf(file)}`);
-      tap(file);
-      await sleep(1000);
-      if (currentFocus().includes(PKG)) return;
-      const confirm = nodes(dumpUi()).find((item) => /^(Select|Selecionar|Open|Abrir)$/i.test(labelOf(item)));
-      if (confirm) {
-        note(`toque em ${labelOf(confirm)}`);
-        tap(confirm);
-        return;
+    let xml = "";
+    try {
+      xml = dumpUi();
+    } catch (error) {
+      note(`sem hierarquia: ${error instanceof Error ? error.message.split("\n")[0] : "erro"}`);
+    }
+    if (xml) {
+      const file = nodes(xml).find((item) => /cadencia.*\.json/i.test(labelOf(item)));
+      if (file) {
+        note(`toque no arquivo ${labelOf(file)}`);
+        tap(file);
+        await sleep(800);
+        if (currentFocus().includes(PKG)) return;
+      } else if (tapMatching(xml, /^(Downloads|Download|Recent|Recents|Files|Arquivos)$/)) {
+        await sleep(600);
+        continue;
+      } else {
+        note(summarize(xml));
       }
-      continue;
     }
-    if (tapMatching(xml, /^(Downloads|Download)$/)) {
-      await sleep(800);
-      continue;
-    }
-    await sleep(500);
+    adb(["shell", "input", "tap", "540", "480"]);
+    await sleep(700);
+    if (currentFocus().includes(PKG)) return;
+    adb(["shell", "input", "keyevent", "66"]);
+    await sleep(700);
   }
-  const xml = dumpUi();
-  writeFileSync("android/emulator-ui.xml", xml);
-  throw new Error(`não achei cadencia.json para importar\n${summarize(xml)}`);
+  let xml = "";
+  try {
+    xml = dumpUi();
+    writeFileSync("android/emulator-ui.xml", xml);
+  } catch {
+    /* a tela não respondeu */
+  }
+  throw new Error(`não achei cadencia.json para importar\n${currentFocus()}\n${xml ? summarize(xml) : ""}`);
 }
 
 async function exportedFile() {
