@@ -283,10 +283,33 @@ async function pickSave() {
   throw new Error(`não achei o botão de salvar o arquivo\n${summarize(xml)}`);
 }
 
+function isBackupName(value) {
+  return /^cadencia.*\.json(\b|,|$)/i.test((value ?? "").trim());
+}
+
+function chooseImportFile(xml) {
+  const all = nodes(xml);
+  const row = all.find((item) => {
+    if (item.clickable !== "true") return false;
+    if (/preview/i.test(item["content-desc"] ?? "") || /preview_icon/.test(item["resource-id"] ?? "")) return false;
+    return isBackupName(item.text) || isBackupName(item["content-desc"]);
+  });
+  if (row) return { node: row, kind: "file" };
+  const list = all.find(
+    (item) => /sub_menu_list/.test(item["resource-id"] ?? "") || (item["content-desc"] ?? "") === "List view",
+  );
+  if (list) return { node: list, kind: "list" };
+  const title = all.find(
+    (item) => (item["resource-id"] ?? "").endsWith("/title") && isBackupName(item.text),
+  );
+  if (title?.bounds) return { node: title, kind: "file" };
+  return null;
+}
+
 async function pickImport() {
   await waitFocus((focus) => !focus.includes(PKG), "no seletor para importar");
   note(currentFocus().trim());
-  for (let attempt = 0; attempt < 6; attempt += 1) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
     if (currentFocus().includes(PKG)) return;
     let xml = "";
     try {
@@ -294,25 +317,20 @@ async function pickImport() {
     } catch (error) {
       note(`sem hierarquia: ${error instanceof Error ? error.message.split("\n")[0] : "erro"}`);
     }
-    if (xml) {
-      const file = nodes(xml).find((item) => /cadencia.*\.json/i.test(labelOf(item)));
-      if (file) {
-        note(`toque no arquivo ${labelOf(file)}`);
-        tap(file);
-        await sleep(800);
-        if (currentFocus().includes(PKG)) return;
-      } else if (tapMatching(xml, /^(Downloads|Download|Recent|Recents|Files|Arquivos|Open|Select|Abrir|Selecionar)$/)) {
-        await sleep(600);
-        continue;
-      } else {
-        note(summarize(xml));
-      }
+    const choice = xml ? chooseImportFile(xml) : null;
+    if (choice) {
+      note(choice.kind === "list" ? "toque em lista" : `toque no arquivo ${choice.node.text || labelOf(choice.node)}`);
+      tap(choice.node);
+      await sleep(choice.kind === "list" ? 700 : 900);
+      if (choice.kind === "file" && currentFocus().includes(PKG)) return;
+      continue;
     }
-    adb(["shell", "input", "tap", "540", "480"]);
-    await sleep(700);
-    if (currentFocus().includes(PKG)) return;
-    adb(["shell", "input", "keyevent", "66"]);
-    await sleep(700);
+    if (xml && tapMatching(xml, /^(Downloads|Download|Recent|Recents|Files|Arquivos|Open|Select|Abrir|Selecionar)$/)) {
+      await sleep(600);
+      continue;
+    }
+    if (xml) note(summarize(xml));
+    await sleep(400);
   }
   let xml = "";
   try {

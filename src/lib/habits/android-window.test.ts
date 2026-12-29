@@ -55,4 +55,12 @@ describe("10 Android simulado", () => {
     expect(dump).toContain('exec-out", "cat"');
     expect(dump).toContain("<hierarchy");
   });
+
+  it("escolhe o arquivo pelo nome, não pelo botão de pré-visualizar", () => {
+    const choose = drive.slice(drive.indexOf("function chooseImportFile"), drive.indexOf("async function pickImport"));
+    expect(choose).toContain("sub_menu_list");
+    expect(choose).toContain("preview_icon");
+    expect(choose).toContain("/title");
+    expect(choose).not.toContain("540");
+  });
 });
