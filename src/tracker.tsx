@@ -602,6 +602,35 @@ function MonthBoard({
   );
 }
 
+function useDialogBack(onClose: () => void) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    let pushed = false;
+    let closed = false;
+    const handle = window.setTimeout(() => {
+      history.pushState({ cadenciaDialog: true }, "");
+      pushed = true;
+    }, 0);
+    function onPop() {
+      if (closed) return;
+      closed = true;
+      pushed = false;
+      onCloseRef.current();
+    }
+    window.addEventListener("popstate", onPop);
+    return () => {
+      window.clearTimeout(handle);
+      window.removeEventListener("popstate", onPop);
+      const state = history.state as { cadenciaDialog?: boolean } | null;
+      if (pushed && !closed && state?.cadenciaDialog) {
+        closed = true;
+        history.back();
+      }
+    };
+  }, []);
+}
+
 function DayDialog({
   date,
   today,
@@ -618,6 +647,7 @@ function DayDialog({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useDialogBack(onClose);
   const eligible = habits.filter((habit) => habit.createdOn <= date && date <= today);
 
   useEffect(() => {
@@ -696,6 +726,7 @@ function EditorDialog({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useDialogBack(onClose);
   const nameId = useId();
   const dateId = useId();
   const addHabit = useHabits((state) => state.addHabit);
@@ -964,6 +995,7 @@ function BackupActions() {
 
 function ImportDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useDialogBack(onCancel);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog || dialog.open) return;
