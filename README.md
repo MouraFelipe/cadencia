@@ -13,6 +13,16 @@ npm run dev
 
 Abra o endereço que o Vite mostrar.
 
+## Testes
+
+```bash
+npm test
+npm run test:e2e
+```
+
+O GitHub Actions roda os testes e o build em cada pull request.
+
+
 ## O que dá para fazer
 
 - Criar, editar e apagar hábitos
