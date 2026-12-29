@@ -114,8 +114,17 @@ public class MainActivity extends Activity {
     }
 
     private void handleBack() {
-        if (webView != null && webView.canGoBack()) webView.goBack();
-        else finish();
+        if (webView == null) {
+            finish();
+            return;
+        }
+        webView.evaluateJavascript(
+                "(function(){var state=history.state;if(state&&state.cadenciaDialog!=null){history.back();return true;}return false;})()",
+                result -> {
+                    if ("true".equals(result) || webView == null) return;
+                    if (webView.canGoBack()) webView.goBack();
+                    else finish();
+                });
     }
 
     @Override

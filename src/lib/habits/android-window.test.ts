@@ -70,4 +70,12 @@ describe("10 Android simulado", () => {
     expect(pick).toContain('keyevent", "66"');
     expect(pick).toContain('keyevent", "23"');
   });
+
+  it("o voltar do Android fecha a janela pelo histórico da página", () => {
+    const back = activity.slice(activity.indexOf("void handleBack"), activity.indexOf("void onBackPressed"));
+    expect(back).toContain("cadenciaDialog");
+    expect(back).toContain("history.back");
+    expect(back).toContain("canGoBack");
+    expect(back).toContain("finish");
+  });
 });
