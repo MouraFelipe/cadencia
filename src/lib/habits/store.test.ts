@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleStorageEvent, useHabits } from "./store";
+import { getWriteError, handleStorageEvent, useHabits } from "./store";
 
 describe("P0-3 duas abas", () => {
   beforeEach(async () => {
@@ -27,5 +27,26 @@ describe("P0-3 duas abas", () => {
     handleStorageEvent({ key: "outra" });
     await Promise.resolve();
     expect(useHabits.getState().habits[0]?.name).toBe("Ler");
+  });
+});
+
+describe("P0-4 falha ao gravar", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    useHabits.setState({ habits: [], checks: {} });
+    await useHabits.persist.rehydrate();
+  });
+
+  it("avisa quando o aparelho recusa a gravação", () => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => {
+      throw new DOMException("quota", "QuotaExceededError");
+    };
+    try {
+      useHabits.getState().addHabit("Ler", "sage", "2026-12-28");
+      expect(getWriteError()).toBe("Não foi possível salvar neste aparelho.");
+    } finally {
+      Storage.prototype.setItem = original;
+    }
   });
 });

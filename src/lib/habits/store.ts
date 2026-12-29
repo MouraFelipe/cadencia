@@ -62,6 +62,30 @@ function sanitizeChecks(value: unknown, habits: readonly Habit[]): CheckMap {
   return checks;
 }
 
+const WRITE_ERROR = "Não foi possível salvar neste aparelho.";
+
+let writeError: string | null = null;
+const writeListeners = new Set<() => void>();
+
+export function getWriteError() {
+  return writeError;
+}
+
+export function subscribeWriteError(listener: () => void) {
+  writeListeners.add(listener);
+  return () => writeListeners.delete(listener);
+}
+
+function setWriteError(message: string | null) {
+  if (writeError === message) return;
+  writeError = message;
+  for (const listener of writeListeners) listener();
+}
+
+export function useWriteError() {
+  return useSyncExternalStore(subscribeWriteError, getWriteError, () => null);
+}
+
 const storage = {
   getItem: (key: string) => {
     if (typeof window === "undefined") return null;
@@ -75,8 +99,9 @@ const storage = {
     if (typeof window === "undefined") return;
     try {
       localStorage.setItem(key, value);
+      setWriteError(null);
     } catch {
-      /* quota or private mode — the session still works */
+      setWriteError(WRITE_ERROR);
     }
   },
   removeItem: (key: string) => {

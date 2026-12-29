@@ -32,7 +32,7 @@ import {
   type Habit,
   type MarkId,
 } from "./lib/habits/logic";
-import { useHabits, useHabitsHydrated } from "./lib/habits/store";
+import { useHabits, useHabitsHydrated, useWriteError } from "./lib/habits/store";
 
 const MARK_CLASS: Record<MarkId, { bg: string; ring: string }> = {
   sage: { bg: "bg-mark-sage", ring: "ring-mark-sage" },
@@ -57,6 +57,7 @@ function TrackerApp() {
   const habits = useHabits((state) => state.habits);
   const checks = useHabits((state) => state.checks);
   const toggle = useHabits((state) => state.toggle);
+  const writeError = useWriteError();
   const [today, setToday] = useState(todayKey);
   const [view, setView] = useState<View>("week");
   const [anchor, setAnchor] = useState(today);
@@ -201,7 +202,9 @@ function TrackerApp() {
             />
           )}
 
-          <p className="mt-4 text-sm text-faint">Salvo neste aparelho.</p>
+          <p className="mt-4 text-sm text-faint" role={writeError ? "alert" : undefined}>
+            {writeError ?? "Salvo neste aparelho."}
+          </p>
         </>
       )}
 
