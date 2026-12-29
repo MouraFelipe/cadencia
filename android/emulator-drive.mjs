@@ -106,7 +106,11 @@ async function connect() {
         const page = pages.find(
           (item) => item.type === "page" && typeof item.url === "string" && item.url.includes("appassets.androidplatform.net"),
         );
-        if (page?.webSocketDebuggerUrl) return openPage(page.webSocketDebuggerUrl);
+        if (page?.webSocketDebuggerUrl) {
+          const opened = openPage(page.webSocketDebuggerUrl);
+          await opened.arm();
+          return opened;
+        }
         last = JSON.stringify(pages.map((item) => ({ type: item.type, url: item.url })));
       } catch (error) {
         last = error instanceof Error ? error.message : String(error);
@@ -122,8 +126,17 @@ function openPage(url) {
   const ws = new WebSocket(url);
   let next = 0;
   const pending = new Map();
+  const logs = [];
   ws.addEventListener("message", (event) => {
     const message = JSON.parse(event.data);
+    if (message.method === "Runtime.exceptionThrown") {
+      const details = message.params?.exceptionDetails;
+      logs.push(details?.exception?.description || details?.text || "exception");
+    }
+    if (message.method === "Runtime.consoleAPICalled") {
+      const args = message.params?.args ?? [];
+      logs.push(args.map((arg) => arg.value ?? arg.description ?? arg.type).join(" "));
+    }
     const resolve = pending.get(message.id);
     if (!resolve) return;
     pending.delete(message.id);
@@ -133,14 +146,21 @@ function openPage(url) {
     ws.addEventListener("open", resolve, { once: true });
     ws.addEventListener("error", () => reject(new Error("websocket do WebView falhou")), { once: true });
   });
+  async function send(method, params = {}) {
+    await ready;
+    const id = ++next;
+    return new Promise((resolve) => {
+      pending.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
   return {
+    logs,
+    async arm() {
+      await send("Runtime.enable");
+    },
     async evaluate(expression) {
-      await ready;
-      const id = ++next;
-      const result = await new Promise((resolve) => {
-        pending.set(id, resolve);
-        ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-      });
+      const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
       if (result.result?.exceptionDetails) {
         throw new Error(JSON.stringify(result.result.exceptionDetails));
       }
@@ -183,7 +203,7 @@ async function waitText(page, text) {
   const info = await page.evaluate(
     `JSON.stringify({ href: location.href, title: document.title, html: (document.documentElement && document.documentElement.outerHTML || "").slice(0, 700) })`,
   );
-  throw new Error(`não apareceu "${text}" na tela.\n${last.slice(0, 500)}\n${info}`);
+  throw new Error(`não apareceu "${text}" na tela.\n${last.slice(0, 500)}\n${info}\n${(page.logs ?? []).slice(-8).join("\n")}`);
 }
 
 async function clickButton(page, name) {

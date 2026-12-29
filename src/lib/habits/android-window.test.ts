@@ -3,6 +3,7 @@ import manifest from "../../../android/app/src/main/AndroidManifest.xml?raw";
 import activity from "../../../android/app/src/main/java/dev/cadencia/app/MainActivity.java?raw";
 import styles from "../../../android/app/src/main/res/values/styles.xml?raw";
 import workflow from "../../../.github/workflows/android.yml?raw";
+import viteConfig from "../../../vite.config.ts?raw";
 
 describe("7 Android 15 e atributos da v1.0.0", () => {
   it("volta singleTask, adjustResize e os configChanges da v1.0.0", () => {
@@ -35,6 +36,7 @@ describe("10 Android simulado", () => {
     expect(workflow).toContain("assembleDebug");
     expect(workflow).toContain("android/emulator-test.sh");
     expect(workflow).toContain("api-level: 30");
+    expect(viteConfig).toContain('target: "chrome83"');
     expect(workflow).not.toContain("keytool");
     expect(workflow).not.toMatch(/upload-artifact[\s\S]*app-debug/);
   });
