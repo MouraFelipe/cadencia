@@ -165,6 +165,11 @@ export const useHabits = create<HabitState>()(
   ),
 );
 
+export function handleStorageEvent(event: Pick<StorageEvent, "key">) {
+  if (event.key !== "cadencia-v1") return;
+  void useHabits.persist.rehydrate();
+}
+
 export function useHabitsHydrated() {
   const hydrated = useSyncExternalStore(
     (onStoreChange) => useHabits.persist.onFinishHydration(onStoreChange),
@@ -174,6 +179,11 @@ export function useHabitsHydrated() {
 
   useEffect(() => {
     if (!useHabits.persist.hasHydrated()) void useHabits.persist.rehydrate();
+    function onStorage(event: StorageEvent) {
+      handleStorageEvent(event);
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   return hydrated;
