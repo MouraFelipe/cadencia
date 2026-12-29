@@ -37,8 +37,22 @@ function currentFocus() {
 }
 
 function dumpUi() {
-  adb(["shell", "timeout", "5", "uiautomator", "dump", "/sdcard/ui.xml"], { timeout: 8000 });
-  const xml = adb(["exec-out", "cat", "/sdcard/ui.xml"], { timeout: 8000 });
+  try {
+    adb(["shell", "rm", "-f", "/sdcard/ui.xml"], { timeout: 5000 });
+  } catch {
+    /* a primeira leitura ainda não tem arquivo */
+  }
+  try {
+    adb(["shell", "timeout", "15", "uiautomator", "dump", "/sdcard/ui.xml"], { timeout: 20000 });
+  } catch {
+    /* o processo grava o xml e mesmo assim sai com erro, ou o timeout o encerra */
+  }
+  let xml = "";
+  try {
+    xml = adb(["exec-out", "cat", "/sdcard/ui.xml"], { timeout: 8000 });
+  } catch {
+    xml = "";
+  }
   if (!xml.includes("<hierarchy")) throw new Error("tela sem hierarquia");
   return xml;
 }

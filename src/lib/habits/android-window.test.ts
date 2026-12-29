@@ -4,6 +4,7 @@ import activity from "../../../android/app/src/main/java/dev/cadencia/app/MainAc
 import styles from "../../../android/app/src/main/res/values/styles.xml?raw";
 import workflow from "../../../.github/workflows/android.yml?raw";
 import viteConfig from "../../../vite.config.ts?raw";
+import drive from "../../../android/emulator-drive.mjs?raw";
 
 describe("7 Android 15 e atributos da v1.0.0", () => {
   it("volta singleTask, adjustResize e os configChanges da v1.0.0", () => {
@@ -41,5 +42,14 @@ describe("10 Android simulado", () => {
     expect(viteConfig).toContain('target: "chrome83"');
     expect(workflow).not.toContain("keytool");
     expect(workflow).not.toMatch(/upload-artifact[\s\S]*app-debug/);
+  });
+
+  it("lê a hierarquia mesmo se o uiautomator não termina com código zero", () => {
+    const dump = drive.slice(drive.indexOf("function dumpUi"), drive.indexOf("function nodes"));
+    expect(dump).toContain('timeout", "15"');
+    expect(dump).toContain("uiautomator");
+    expect(dump).toContain("catch");
+    expect(dump).toContain('exec-out", "cat"');
+    expect(dump).toContain("<hierarchy");
   });
 });
