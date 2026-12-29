@@ -13,6 +13,12 @@ npm run dev
 
 Abra o endereço que o Vite mostrar.
 
+## Modo widget
+
+Acesse com `#widget` no final da URL para uma tela compacta só com os hábitos de hoje e marcação rápida.
+
+Ex.: `http://localhost:5173/#widget`
+
 ## O que dá para fazer
 
 - Criar, editar e apagar hábitos
