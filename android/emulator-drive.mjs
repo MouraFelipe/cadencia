@@ -301,21 +301,42 @@ async function pickImport() {
 }
 
 async function exportedFile() {
+  const places = [
+    "/storage/emulated/0/Download",
+    "/sdcard/Download",
+    "/storage/emulated/0/Documents",
+    "/sdcard/Documents",
+  ];
   let listing = "";
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    listing = adb([
-      "shell",
-      "sh",
-      "-c",
-      "find /storage /sdcard /mnt /data/media -iname 'cadencia*.json' 2>/dev/null; echo '---'; ls -la /storage/emulated/0/Download /sdcard/Download 2>/dev/null || true",
-    ]);
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const lines = [];
+    for (const place of places) {
+      try {
+        lines.push(adb(["shell", "ls", "-la", place]));
+      } catch (error) {
+        lines.push(`${place}: ${error instanceof Error ? error.message.split("\n")[0] : "erro"}`);
+      }
+    }
+    listing = lines.join("\n");
     const path = listing
       .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line.endsWith(".json"));
+      .map((line) => line.trim().split(/\s+/).pop() ?? "")
+      .find((name) => /^cadencia.*\.json$/.test(name));
     if (path) {
-      const raw = adb(["exec-out", "cat", path]);
-      if (raw.includes('"Ler"') || raw.includes("Ler")) return raw;
+      const full = places
+        .map((place) => `${place}/${path}`)
+        .find((candidate) => {
+          try {
+            adb(["shell", "ls", candidate]);
+            return true;
+          } catch {
+            return false;
+          }
+        });
+      if (full) {
+        const raw = adb(["exec-out", "cat", full]);
+        if (raw.includes("Ler")) return raw;
+      }
     }
     await sleep(500);
   }
