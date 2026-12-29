@@ -33,13 +33,11 @@ function sanitizeChecks(value: unknown, habits: readonly Habit[]): CheckMap {
   for (const id of allowed) {
     const dates = source[id];
     if (!Array.isArray(dates)) continue;
-    const habit = habits.find((item) => item.id === id);
-    if (!habit) continue;
     const unique = [
       ...new Set(
         dates.filter(
           (date): date is string =>
-            typeof date === "string" && isDateKey(date) && date >= habit.createdOn,
+            typeof date === "string" && isDateKey(date),
         ),
       ),
     ].sort();
@@ -254,8 +252,9 @@ export const useHabits = create<HabitState>()(
           createdOn,
         };
         const checks = { ...get().checks };
-        checks[id] = (checks[id] ?? []).filter((date) => date >= createdOn && date <= today);
-        if (checks[id]?.length === 0) delete checks[id];
+        const kept = (checks[id] ?? []).filter((date) => isDateKey(date) && date <= today);
+        if (kept.length === 0) delete checks[id];
+        else checks[id] = kept;
         set({
           habits: get().habits.map((habit) => (habit.id === id ? nextHabit : habit)),
           checks,

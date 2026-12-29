@@ -189,20 +189,20 @@ export function formatWeekLabel(start: string): string {
   return `${a.getDate()} ${ma} ${a.getFullYear()} – ${b.getDate()} ${mb} ${b.getFullYear()}`;
 }
 
-export function currentStreak(dates: readonly string[], today: string): number {
+export function currentStreak(dates: readonly string[], today: string, createdOn = "0000-01-01"): number {
   const set = new Set(dates);
   let cursor = set.has(today) ? today : addDays(today, -1);
   let count = 0;
-  while (set.has(cursor)) {
+  while (cursor >= createdOn && set.has(cursor)) {
     count += 1;
     cursor = addDays(cursor, -1);
   }
   return count;
 }
 
-export function bestStreak(dates: readonly string[]): number {
-  if (dates.length === 0) return 0;
-  const sorted = [...new Set(dates)].sort();
+export function bestStreak(dates: readonly string[], createdOn = "0000-01-01"): number {
+  const sorted = [...new Set(dates)].filter((date) => date >= createdOn).sort();
+  if (sorted.length === 0) return 0;
   let best = 1;
   let run = 1;
   for (let index = 1; index < sorted.length; index += 1) {

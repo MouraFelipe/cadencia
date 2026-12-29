@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { currentStreak } from "./logic";
 import { discardRecovery, getWriteError, handleStorageEvent, readRecovery, STORAGE_KEY, useHabits } from "./store";
 
 describe("P0-3 duas abas", () => {
@@ -129,5 +130,35 @@ describe("P0-5 leitura dos dados", () => {
     discardRecovery();
     expect(readRecovery()).toBeNull();
     expect(() => JSON.parse(localStorage.getItem(STORAGE_KEY)!)).not.toThrow();
+  });
+});
+
+describe("P0-6 marcações antigas continuam gravadas", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    useHabits.setState({ habits: [], checks: {} });
+    await useHabits.persist.rehydrate();
+  });
+
+  it("avançar a data de início não apaga o que já foi marcado", () => {
+    useHabits.getState().addHabit("Ler", "sage", "2026-12-01");
+    const id = useHabits.getState().habits[0]!.id;
+    useHabits.getState().toggle(id, "2026-12-01");
+    useHabits.getState().toggle(id, "2026-12-02");
+    useHabits.getState().updateHabit(id, { createdOn: "2026-12-10" });
+    expect(useHabits.getState().habits[0]?.createdOn).toBe("2026-12-10");
+    expect(useHabits.getState().checks[id]).toEqual(["2026-12-01", "2026-12-02"]);
+    expect(currentStreak(useHabits.getState().checks[id] ?? [], "2026-12-10", "2026-12-10")).toBe(0);
+  });
+
+  it("a leitura também conserva dias anteriores à data de início", async () => {
+    const raw = envelope({
+      habits: [{ id: "abc", name: "Ler", mark: "sage", createdOn: "2026-12-10" }],
+      checks: { abc: ["2026-12-01", "2026-12-10"] },
+    });
+    localStorage.setItem(STORAGE_KEY, raw);
+    await useHabits.persist.rehydrate();
+    expect(useHabits.getState().checks.abc).toEqual(["2026-12-01", "2026-12-10"]);
+    expect(readRecovery()).toBeNull();
   });
 });

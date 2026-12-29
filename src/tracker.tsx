@@ -417,7 +417,7 @@ function WeekBoard({
         {habits.map((habit) => {
           const dates = checks[habit.id] ?? [];
           const set = new Set(dates);
-          const streak = currentStreak(dates, today);
+          const streak = currentStreak(dates, today, habit.createdOn);
           const checkedToday = set.has(today) && habit.createdOn <= today;
           return (
             <li key={habit.id} className="rounded-lg bg-surface py-3">
@@ -559,7 +559,7 @@ function MonthBoard({
           const dates = checks[habit.id] ?? [];
           const month = tally([habit], checks, from, to, today);
           const rate = percent(month.done, month.total);
-          const streak = currentStreak(dates, today);
+          const streak = currentStreak(dates, today, habit.createdOn);
           return (
             <li key={habit.id}>
               <button
@@ -703,8 +703,8 @@ function EditorDialog({
   const [createdOn, setCreatedOn] = useState(habit?.createdOn ?? today);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const creating = habit === null;
-  const streak = currentStreak(dates, today);
-  const record = bestStreak(dates);
+  const streak = currentStreak(dates, today, createdOn);
+  const record = bestStreak(dates, createdOn);
   const all = habit ? tally([habit], { [habit.id]: dates }, habit.createdOn, today, today) : null;
   const last30 = habit ? tally([habit], { [habit.id]: dates }, addDays(today, -29), today, today) : null;
   const trimmed = name.trim();
