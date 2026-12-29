@@ -3,6 +3,7 @@ package dev.cadencia.app;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -59,6 +60,9 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new Bridge(), "CadenciaAndroid");
         webView.setWebViewClient(new AssetClient());
         webView.setWebChromeClient(new FileClient());
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true);
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);

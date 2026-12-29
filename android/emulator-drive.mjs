@@ -1,0 +1,374 @@
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+
+const PKG = "dev.cadencia.app";
+const steps = [];
+
+function adb(args, opts = {}) {
+  try {
+    return execFileSync("adb", args, { encoding: "utf8", timeout: opts.timeout ?? 30000 });
+  } catch (error) {
+    const stderr = error.stderr?.toString?.() ?? "";
+    const stdout = error.stdout?.toString?.() ?? "";
+    throw new Error(`adb ${args.join(" ")} falhou\n${stdout}\n${stderr}`);
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function note(message) {
+  steps.push(message);
+  console.log(`== ${message}`);
+}
+
+function currentFocus() {
+  const dump = adb(["shell", "dumpsys", "window", "windows"]);
+  return dump.split("\n").find((line) => line.includes("mCurrentFocus")) ?? "";
+}
+
+function dumpUi() {
+  let xml = "";
+  let last = "";
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    try {
+      adb(["shell", "uiautomator", "dump", "/sdcard/ui.xml"], { timeout: 20000 });
+      xml = adb(["exec-out", "cat", "/sdcard/ui.xml"]);
+      if (xml.includes("<hierarchy")) return xml;
+    } catch (error) {
+      last = error instanceof Error ? error.message : String(error);
+    }
+  }
+  throw new Error(`não foi possível ler a tela do Android\n${last}`);
+}
+
+function nodes(xml) {
+  const found = [];
+  for (const match of xml.matchAll(/<node\b[^>]*>/g)) {
+    const attrs = {};
+    for (const attr of match[0].matchAll(/([\w:-]+)="([^"]*)"/g)) attrs[attr[1]] = attr[2];
+    found.push(attrs);
+  }
+  return found;
+}
+
+function labelOf(node) {
+  return `${node.text ?? ""} ${node["content-desc"] ?? ""}`.replace(/\s+/g, " ").trim();
+}
+
+function tap(node) {
+  const bounds = node.bounds ?? "";
+  const match = bounds.match(/\[(\d+),(\d+)\]\[(\d+),(\d+)\]/);
+  if (!match) throw new Error(`nó sem bounds: ${labelOf(node)}`);
+  const x = Math.round((Number(match[1]) + Number(match[3])) / 2);
+  const y = Math.round((Number(match[2]) + Number(match[4])) / 2);
+  adb(["shell", "input", "tap", String(x), String(y)]);
+}
+
+function tapMatching(xml, pattern) {
+  const list = nodes(xml).filter((item) => pattern.test(`${labelOf(item)} ${item["resource-id"] ?? ""}`));
+  const node = list.find((item) => item.clickable === "true") ?? list[0];
+  if (!node) return false;
+  note(`toque em ${labelOf(node) || node["resource-id"]}`);
+  tap(node);
+  return true;
+}
+
+async function waitFocus(predicate, label) {
+  let last = "";
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    last = currentFocus();
+    if (predicate(last)) return last;
+    await sleep(400);
+  }
+  throw new Error(`a tela não ficou ${label}. foco: ${last.trim()}`);
+}
+
+async function connect() {
+  let last = "";
+  for (let attempt = 0; attempt < 45; attempt += 1) {
+    const sockets = adb(["shell", "cat", "/proc/net/unix"]);
+    const names = [...sockets.matchAll(/@(webview_devtools_remote_\d+)/g)].map((match) => match[1]);
+    for (const name of names) {
+      try {
+        adb(["forward", "--remove", "tcp:9222"]);
+      } catch {
+        /* a porta ainda não estava encaminhada */
+      }
+      adb(["forward", "tcp:9222", `localabstract:${name}`]);
+      try {
+        const pages = await fetch("http://127.0.0.1:9222/json/list").then((response) => response.json());
+        const page = pages.find((item) => item.type === "page" && item.webSocketDebuggerUrl);
+        if (page) return openPage(page.webSocketDebuggerUrl);
+        last = JSON.stringify(pages);
+      } catch (error) {
+        last = error instanceof Error ? error.message : String(error);
+      }
+    }
+    if (names.length === 0) last = "sem socket do WebView";
+    await sleep(1000);
+  }
+  throw new Error(`a página do app não abriu o depurador\n${last}`);
+}
+
+function openPage(url) {
+  const ws = new WebSocket(url);
+  let next = 0;
+  const pending = new Map();
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(event.data);
+    const resolve = pending.get(message.id);
+    if (!resolve) return;
+    pending.delete(message.id);
+    resolve(message);
+  });
+  const ready = new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve, { once: true });
+    ws.addEventListener("error", () => reject(new Error("websocket do WebView falhou")), { once: true });
+  });
+  return {
+    async evaluate(expression) {
+      await ready;
+      const id = ++next;
+      const result = await new Promise((resolve) => {
+        pending.set(id, resolve);
+        ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
+      });
+      if (result.result?.exceptionDetails) {
+        throw new Error(JSON.stringify(result.result.exceptionDetails));
+      }
+      return result.result?.result?.value;
+    },
+    close() {
+      ws.close();
+    },
+  };
+}
+
+async function pageText(page) {
+  return page.evaluate("document.body ? document.body.innerText : ''");
+}
+
+async function waitLabel(page, name) {
+  let last = "";
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const found = await page.evaluate(`(() => {
+      const name = ${JSON.stringify(name)};
+      return [...document.querySelectorAll("button,h1,h2")].some((item) => {
+        const label = item.getAttribute("aria-label") || item.textContent || "";
+        return label.replace(/\\s+/g, " ").trim() === name;
+      });
+    })()`);
+    if (found) return;
+    last = await pageText(page);
+    await sleep(400);
+  }
+  throw new Error(`não apareceu "${name}" na tela.\n${last.slice(0, 500)}`);
+}
+
+async function waitText(page, text) {
+  let last = "";
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    last = await pageText(page);
+    if (last.includes(text)) return last;
+    await sleep(400);
+  }
+  throw new Error(`não apareceu "${text}" na tela.\n${last.slice(0, 500)}`);
+}
+
+async function clickButton(page, name) {
+  const clicked = await page.evaluate(`(() => {
+    const name = ${JSON.stringify(name)};
+    const button = [...document.querySelectorAll("button")].find((item) => {
+      const label = item.getAttribute("aria-label") || item.textContent || "";
+      return label.replace(/\\s+/g, " ").trim() === name;
+    });
+    if (!button) return false;
+    button.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error(`não achei o botão ${name}`);
+}
+
+async function createHabit(page) {
+  await clickButton(page, "Criar hábito");
+  await waitText(page, "Novo hábito");
+  const saved = await page.evaluate(`(async () => {
+    const input = document.querySelector("input");
+    if (!input) return "sem campo";
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(input, "Ler");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const button = [...document.querySelectorAll("button")].find((item) => item.textContent.trim() === "Salvar");
+    if (!button || button.disabled) return "salvar indisponível";
+    button.click();
+    return "ok";
+  })()`);
+  if (saved !== "ok") throw new Error(saved);
+  await waitText(page, "Editar Ler");
+}
+
+function relaunch() {
+  adb(["shell", "am", "force-stop", PKG]);
+  adb(["shell", "am", "start", "-W", "-n", `${PKG}/.MainActivity`]);
+}
+
+async function pickSave() {
+  await waitFocus((focus) => !focus.includes(PKG), "no seletor de arquivo");
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    const xml = dumpUi();
+    if (tapMatching(xml, /(^|\s)(Save|Salvar)(\s|$)|menu_save|action_menu_save/i)) return;
+    await sleep(500);
+  }
+  writeFileSync("android/emulator-ui.xml", dumpUi());
+  throw new Error("não achei o botão de salvar o arquivo");
+}
+
+async function pickImport() {
+  await waitFocus((focus) => !focus.includes(PKG), "no seletor para importar");
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    if (currentFocus().includes(PKG)) return;
+    const xml = dumpUi();
+    const file = nodes(xml).find((item) => /cadencia.*\.json/i.test(labelOf(item)));
+    if (file) {
+      note(`toque no arquivo ${labelOf(file)}`);
+      tap(file);
+      await sleep(1000);
+      if (currentFocus().includes(PKG)) return;
+      const confirm = nodes(dumpUi()).find((item) => /^(Select|Selecionar|Open|Abrir)$/i.test(labelOf(item)));
+      if (confirm) {
+        note(`toque em ${labelOf(confirm)}`);
+        tap(confirm);
+        return;
+      }
+      continue;
+    }
+    if (tapMatching(xml, /^(Downloads|Download)$/)) {
+      await sleep(800);
+      continue;
+    }
+    await sleep(500);
+  }
+  writeFileSync("android/emulator-ui.xml", dumpUi());
+  throw new Error("não achei cadencia.json para importar");
+}
+
+async function exportedFile() {
+  let listing = "";
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    listing = adb(["shell", "sh", "-c", "find /sdcard /storage/emulated/0 -name 'cadencia*.json' 2>/dev/null || true"]);
+    const path = listing
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line.endsWith(".json"));
+    if (path) {
+      const raw = adb(["exec-out", "cat", path]);
+      if (raw.includes('"Ler"') || raw.includes("Ler")) return raw;
+    }
+    await sleep(500);
+  }
+  throw new Error(`o arquivo exportado não apareceu.\n${listing}`);
+}
+
+async function main() {
+  note("instalar e abrir");
+  await connect().then(async (page) => {
+    await waitText(page, "Criar hábito");
+    note("criar hábito");
+    await createHabit(page);
+    await clickButton(page, "Marcar Ler hoje");
+    await waitLabel(page, "Desmarcar Ler hoje");
+    page.close();
+  });
+
+  note("fechar e reabrir");
+  relaunch();
+  const reopened = await connect();
+  await waitLabel(reopened, "Editar Ler");
+  await waitLabel(reopened, "Desmarcar Ler hoje");
+
+  note("exportar");
+  await clickButton(reopened, "Exportar");
+  await pickSave();
+  await waitFocus((focus) => focus.includes(PKG), "de volta no app");
+  const raw = await exportedFile();
+  if (!raw.includes("Ler")) throw new Error("o arquivo exportado não contém o hábito");
+  note("arquivo exportado contém Ler");
+  reopened.close();
+
+  note("apagar e importar");
+  const afterExport = await connect();
+  await clickButton(afterExport, "Editar Ler");
+  await waitText(afterExport, "Apagar hábito");
+  await clickButton(afterExport, "Apagar hábito");
+  await waitText(afterExport, "sai deste aparelho");
+  await clickButton(afterExport, "Apagar");
+  await waitText(afterExport, "O que você repete");
+  await clickButton(afterExport, "Importar");
+  await pickImport();
+  await waitFocus((focus) => focus.includes(PKG), "de volta no app depois de importar");
+  await waitText(afterExport, "Substituir os dados?");
+  await clickButton(afterExport, "Substituir");
+  await waitLabel(afterExport, "Editar Ler");
+  const restored = await afterExport.evaluate("localStorage.getItem('cadencia-v1')");
+  if (!restored || !restored.includes("Ler")) throw new Error("a importação não gravou o hábito");
+
+  note("voltar fecha a janela e o app continua");
+  await clickButton(afterExport, "Editar Ler");
+  await afterExport.evaluate(`new Promise((resolve) => {
+    const check = () => {
+      const state = history.state;
+      if (state && state.cadenciaDialog != null) resolve(true);
+      else setTimeout(check, 20);
+    };
+    check();
+  })`);
+  adb(["shell", "input", "keyevent", "4"]);
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    const text = await pageText(afterExport);
+    if (!text.includes("Editar hábito") && text.includes("Ler")) break;
+    if (attempt === 14) throw new Error(`o voltar não fechou a janela ou saiu do app.\n${text.slice(0, 400)}`);
+    await sleep(300);
+  }
+  const pid = adb(["shell", "pidof", PKG]).trim();
+  if (!pid) throw new Error("o processo do app morreu no voltar");
+  afterExport.close();
+
+  note("modo avião");
+  try {
+    adb(["shell", "cmd", "connectivity", "airplane-mode", "enable"]);
+  } catch {
+    adb(["shell", "settings", "put", "global", "airplane_mode_on", "1"]);
+    adb(["shell", "am", "broadcast", "-a", "android.intent.action.AIRPLANE_MODE", "--ez", "state", "true"]);
+  }
+  const airplane = adb(["shell", "settings", "get", "global", "airplane_mode_on"]).trim();
+  if (airplane !== "1") throw new Error(`modo avião não ligou: ${airplane}`);
+  relaunch();
+  const offline = await connect();
+  await waitLabel(offline, "Editar Ler");
+  offline.close();
+  try {
+    adb(["shell", "cmd", "connectivity", "airplane-mode", "disable"]);
+  } catch {
+    adb(["shell", "settings", "put", "global", "airplane_mode_on", "0"]);
+  }
+  note("passou: instalar, criar, reabrir, exportar, importar, voltar e modo avião");
+}
+
+main().catch(async (error) => {
+  console.error(error instanceof Error ? error.stack : error);
+  try {
+    writeFileSync("android/emulator-failure.png", execFileSync("adb", ["exec-out", "screencap", "-p"]));
+  } catch {
+    /* sem tela */
+  }
+  try {
+    writeFileSync("android/emulator-ui.xml", dumpUi());
+  } catch {
+    /* sem hierarquia */
+  }
+  console.error(steps.join("\n"));
+  process.exit(1);
+});

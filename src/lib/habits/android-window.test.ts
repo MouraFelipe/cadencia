@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import manifest from "../../../android/app/src/main/AndroidManifest.xml?raw";
 import activity from "../../../android/app/src/main/java/dev/cadencia/app/MainActivity.java?raw";
 import styles from "../../../android/app/src/main/res/values/styles.xml?raw";
+import workflow from "../../../.github/workflows/android.yml?raw";
 
 describe("7 Android 15 e atributos da v1.0.0", () => {
   it("volta singleTask, adjustResize e os configChanges da v1.0.0", () => {
@@ -16,5 +17,24 @@ describe("7 Android 15 e atributos da v1.0.0", () => {
     expect(styles).toContain("android:windowOptOutEdgeToEdgeEnforcement");
     expect(activity).toContain("WindowInsets.Type.systemBars()");
     expect(activity).toContain("setPadding");
+  });
+
+  it("só liga o depurador do WebView no APK de debug", () => {
+    expect(activity).toContain("ApplicationInfo.FLAG_DEBUGGABLE");
+    expect(activity).toContain("WebView.setWebContentsDebuggingEnabled(true)");
+    const enabled = activity.indexOf("WebView.setWebContentsDebuggingEnabled(true)");
+    const guard = activity.lastIndexOf("FLAG_DEBUGGABLE", enabled);
+    expect(guard).toBeGreaterThan(-1);
+    expect(enabled - guard).toBeLessThan(180);
+  });
+});
+
+describe("10 Android simulado", () => {
+  it("instala um APK de debug e não cria chave de assinatura", () => {
+    expect(workflow).toContain("assembleDebug");
+    expect(workflow).toContain("android/emulator-test.sh");
+    expect(workflow).toContain("api-level: 30");
+    expect(workflow).not.toContain("keytool");
+    expect(workflow).not.toMatch(/upload-artifact[\s\S]*app-debug/);
   });
 });
