@@ -7,6 +7,8 @@ if [ ! -f "$APK" ]; then
   exit 1
 fi
 adb wait-for-device
+adb root || true
+adb wait-for-device
 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
 adb install -r -d "$APK"
 adb shell pm clear dev.cadencia.app

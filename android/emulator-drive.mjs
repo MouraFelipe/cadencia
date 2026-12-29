@@ -303,7 +303,12 @@ async function pickImport() {
 async function exportedFile() {
   let listing = "";
   for (let attempt = 0; attempt < 10; attempt += 1) {
-    listing = adb(["shell", "sh", "-c", "find /sdcard /storage/emulated/0 -name 'cadencia*.json' 2>/dev/null || true"]);
+    listing = adb([
+      "shell",
+      "sh",
+      "-c",
+      "find /storage /sdcard /mnt /data/media -iname 'cadencia*.json' 2>/dev/null; echo '---'; ls -la /storage/emulated/0/Download /sdcard/Download 2>/dev/null || true",
+    ]);
     const path = listing
       .split("\n")
       .map((line) => line.trim())
