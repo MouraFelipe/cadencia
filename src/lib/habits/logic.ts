@@ -82,6 +82,18 @@ export function todayKey(now = new Date()): string {
   return toKey(now);
 }
 
+export function msUntilNextMidnight(now = new Date()): number {
+  const next = new Date(now);
+  next.setHours(24, 0, 0, 0);
+  return Math.max(1, next.getTime() - now.getTime());
+}
+
+export function advanceClock(previousToday: string, anchor: string, now = new Date()): { today: string; anchor: string } {
+  const today = todayKey(now);
+  if (today === previousToday) return { today, anchor };
+  return { today, anchor: anchor === previousToday ? today : anchor };
+}
+
 export function parseKey(key: string): Date {
   const [y, m, d] = key.split("-").map(Number);
   return new Date(y, (m ?? 1) - 1, d ?? 1);

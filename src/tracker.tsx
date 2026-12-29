@@ -7,6 +7,7 @@ import {
   WEEKDAY_NARROW,
   addDays,
   addMonths,
+  advanceClock,
   bestStreak,
   cap,
   currentStreak,
@@ -17,6 +18,7 @@ import {
   monthCells,
   monthEnd,
   monthStart,
+  msUntilNextMidnight,
   parseKey,
   percent,
   periodPhrase,
@@ -55,11 +57,41 @@ function TrackerApp() {
   const habits = useHabits((state) => state.habits);
   const checks = useHabits((state) => state.checks);
   const toggle = useHabits((state) => state.toggle);
-  const today = todayKey();
+  const [today, setToday] = useState(todayKey);
   const [view, setView] = useState<View>("week");
   const [anchor, setAnchor] = useState(today);
   const [editor, setEditor] = useState<EditorState>(null);
   const [day, setDay] = useState<string | null>(null);
+
+  useEffect(() => {
+    function sync(now = new Date()) {
+      setToday((previous) => {
+        const next = advanceClock(previous, anchor, now);
+        if (next.anchor !== anchor) setAnchor(next.anchor);
+        return next.today;
+      });
+    }
+    function arm() {
+      return window.setTimeout(() => {
+        sync();
+        timer = arm();
+      }, msUntilNextMidnight());
+    }
+    let timer = arm();
+    function onReturn() {
+      if (document.visibilityState === "hidden") return;
+      sync();
+    }
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pageshow", onReturn);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pageshow", onReturn);
+    };
+  }, [anchor]);
 
   const weekStart = startOfWeek(anchor);
   const weekEnd = addDays(weekStart, 6);
@@ -97,7 +129,7 @@ function TrackerApp() {
       </header>
 
       <div className="mt-6">
-        <p className="font-display text-4xl leading-none tracking-tight tabular-nums">
+        <p data-testid="today" className="font-display text-4xl leading-none tracking-tight tabular-nums">
           {parseKey(today).getDate()}
         </p>
         <p className="mt-2 text-sm text-muted">
