@@ -9,6 +9,7 @@ function adb(args, opts = {}) {
     return execFileSync("adb", args, {
       encoding: "utf8",
       timeout: opts.timeout ?? 30000,
+      maxBuffer: 8 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
     });
   } catch (error) {
@@ -28,8 +29,11 @@ function note(message) {
 }
 
 function currentFocus() {
-  const dump = adb(["shell", "dumpsys", "window", "windows"]);
-  return dump.split("\n").find((line) => line.includes("mCurrentFocus")) ?? "";
+  const activity = adb(["shell", "dumpsys", "activity", "activities"]);
+  const resumed = activity.split("\n").find((line) => /mResumedActivity|topResumedActivity/.test(line));
+  if (resumed) return resumed;
+  const dump = adb(["shell", "dumpsys", "window"]);
+  return dump.split("\n").find((line) => /mCurrentFocus|mFocusedApp/.test(line)) ?? "";
 }
 
 function dumpUi() {
