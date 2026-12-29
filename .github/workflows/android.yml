@@ -1,0 +1,51 @@
+name: android
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Prepara a chave original, se o secret existir
+        id: key
+        env:
+          B64: ${{ secrets.CADENCIA_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.CADENCIA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CADENCIA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CADENCIA_KEY_PASSWORD }}
+        run: |
+          if [ -n "$B64" ]; then
+            echo "$B64" | base64 -d > "$RUNNER_TEMP/cadencia.keystore"
+            echo "CADENCIA_KEYSTORE=$RUNNER_TEMP/cadencia.keystore" >> "$GITHUB_ENV"
+            echo "CADENCIA_KEYSTORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "CADENCIA_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "CADENCIA_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Sem a chave original da v1.0.0. O APK não é publicado, porque outra assinatura obrigaria a desinstalar o app." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Compila o APK
+        working-directory: android
+        run: chmod +x ./gradlew && ./gradlew :app:assembleRelease --stacktrace
+      - name: Publica só o APK assinado com a chave original
+        if: steps.key.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cadencia-release
+          path: android/app/build/outputs/apk/release/*.apk
