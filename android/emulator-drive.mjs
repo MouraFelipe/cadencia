@@ -247,7 +247,9 @@ async function createHabit(page) {
   await waitLabel(page, "Editar Ler");
 }
 
-function relaunch() {
+async function relaunch() {
+  adb(["shell", "input", "keyevent", "3"]);
+  await sleep(1500);
   adb(["shell", "am", "force-stop", PKG]);
   adb(["shell", "am", "start", "-W", "-n", `${PKG}/.MainActivity`]);
 }
@@ -319,11 +321,13 @@ async function main() {
     await createHabit(page);
     await clickButton(page, "Marcar Ler hoje");
     await waitLabel(page, "Desmarcar Ler hoje");
+    const stored = await page.evaluate("localStorage.getItem('cadencia-v1')");
+    if (!stored || !stored.includes("Ler")) throw new Error("o hábito não foi gravado neste aparelho");
     page.close();
   });
 
   note("fechar e reabrir");
-  relaunch();
+  await relaunch();
   const reopened = await connect();
   await waitLabel(reopened, "Editar Ler");
   await waitLabel(reopened, "Desmarcar Ler hoje");
@@ -384,7 +388,7 @@ async function main() {
   }
   const airplane = adb(["shell", "settings", "get", "global", "airplane_mode_on"]).trim();
   if (airplane !== "1") throw new Error(`modo avião não ligou: ${airplane}`);
-  relaunch();
+  await relaunch();
   const offline = await connect();
   await waitLabel(offline, "Editar Ler");
   offline.close();

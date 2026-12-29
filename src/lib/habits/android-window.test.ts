@@ -19,6 +19,8 @@ describe("7 Android 15 e atributos da v1.0.0", () => {
     expect(activity).toContain("WindowInsets.Type.systemBars()");
     expect(activity).toContain("setPadding");
     expect(activity).toContain("Access-Control-Allow-Origin");
+    expect(activity).toContain("webView.onPause()");
+    expect(activity).toContain("webView.pauseTimers()");
   });
 
   it("só liga o depurador do WebView no APK de debug", () => {

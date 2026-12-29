@@ -71,6 +71,24 @@ public class MainActivity extends Activity {
         webView.loadUrl(START);
     }
 
+    @Override
+    protected void onPause() {
+        if (webView != null) {
+            webView.onPause();
+            webView.pauseTimers();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (webView != null) {
+            webView.onResume();
+            webView.resumeTimers();
+        }
+    }
+
     private void applySafeInsets(WebView view) {
         if (Build.VERSION.SDK_INT >= 30) {
             view.setOnApplyWindowInsetsListener((target, insets) -> {
