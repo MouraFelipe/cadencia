@@ -178,6 +178,10 @@ function openPage(url) {
       }
       return result.result?.result?.value;
     },
+    async tap(x, y) {
+      await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 1 }] });
+      await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    },
     close() {
       ws.close();
     },
@@ -218,18 +222,21 @@ async function waitText(page, text) {
   throw new Error(`não apareceu "${text}" na tela.\n${last.slice(0, 500)}\n${info}\n${(page.logs ?? []).slice(-8).join("\n")}`);
 }
 
-async function clickButton(page, name) {
-  const clicked = await page.evaluate(`(() => {
+async function clickButton(page, name, gesture = false) {
+  const box = await page.evaluate(`(() => {
     const name = ${JSON.stringify(name)};
     const button = [...document.querySelectorAll("button")].find((item) => {
       const label = item.getAttribute("aria-label") || item.textContent || "";
       return label.replace(/\\s+/g, " ").trim() === name;
     });
-    if (!button) return false;
-    button.click();
-    return true;
+    if (!button) return null;
+    if (${gesture ? "false" : "true"}) button.click();
+    button.scrollIntoView({ block: "center" });
+    const rect = button.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, clicked: ${gesture ? "false" : "true"} };
   })()`);
-  if (!clicked) throw new Error(`não achei o botão ${name}`);
+  if (!box) throw new Error(`não achei o botão ${name}`);
+  if (!box.clicked) await page.tap(box.x, box.y);
 }
 
 async function createHabit(page) {
@@ -379,7 +386,7 @@ async function main() {
   await waitText(afterExport, "sai deste aparelho");
   await clickButton(afterExport, "Apagar");
   await waitText(afterExport, "O que você repete");
-  await clickButton(afterExport, "Importar");
+  await clickButton(afterExport, "Importar", true);
   await pickImport();
   await waitFocus((focus) => focus.includes(PKG), "de volta no app depois de importar");
   await waitText(afterExport, "Substituir os dados?");
