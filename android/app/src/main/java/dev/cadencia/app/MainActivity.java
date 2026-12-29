@@ -25,6 +25,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
 
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -206,7 +207,8 @@ public class MainActivity extends Activity {
     private WebResourceResponse response(String path, InputStream stream) {
         String mime = mimeFor(path);
         boolean text = mime.startsWith("text/") || "application/json".equals(mime) || "image/svg+xml".equals(mime);
-        return new WebResourceResponse(mime, text ? "utf-8" : null, stream);
+        Map<String, String> headers = Map.of("Access-Control-Allow-Origin", "*");
+        return new WebResourceResponse(mime, text ? "utf-8" : null, 200, "OK", headers, stream);
     }
 
     private WebResourceResponse notFound() {

@@ -6,7 +6,11 @@ const steps = [];
 
 function adb(args, opts = {}) {
   try {
-    return execFileSync("adb", args, { encoding: "utf8", timeout: opts.timeout ?? 30000 });
+    return execFileSync("adb", args, {
+      encoding: "utf8",
+      timeout: opts.timeout ?? 30000,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
   } catch (error) {
     const stderr = error.stderr?.toString?.() ?? "";
     const stdout = error.stdout?.toString?.() ?? "";
@@ -99,9 +103,11 @@ async function connect() {
       adb(["forward", "tcp:9222", `localabstract:${name}`]);
       try {
         const pages = await fetch("http://127.0.0.1:9222/json/list").then((response) => response.json());
-        const page = pages.find((item) => item.type === "page" && item.webSocketDebuggerUrl);
-        if (page) return openPage(page.webSocketDebuggerUrl);
-        last = JSON.stringify(pages);
+        const page = pages.find(
+          (item) => item.type === "page" && typeof item.url === "string" && item.url.includes("appassets.androidplatform.net"),
+        );
+        if (page?.webSocketDebuggerUrl) return openPage(page.webSocketDebuggerUrl);
+        last = JSON.stringify(pages.map((item) => ({ type: item.type, url: item.url })));
       } catch (error) {
         last = error instanceof Error ? error.message : String(error);
       }
@@ -174,7 +180,10 @@ async function waitText(page, text) {
     if (last.includes(text)) return last;
     await sleep(400);
   }
-  throw new Error(`não apareceu "${text}" na tela.\n${last.slice(0, 500)}`);
+  const info = await page.evaluate(
+    `JSON.stringify({ href: location.href, title: document.title, html: (document.documentElement && document.documentElement.outerHTML || "").slice(0, 700) })`,
+  );
+  throw new Error(`não apareceu "${text}" na tela.\n${last.slice(0, 500)}\n${info}`);
 }
 
 async function clickButton(page, name) {
