@@ -120,6 +120,14 @@ function TrackerApp() {
 
   return (
     <Shell pad={habits.length > 0}>
+      {writeError ? (
+        <p
+          role="alert"
+          className="sticky top-0 z-30 -mx-4 mb-4 bg-danger px-4 py-3 text-center text-sm font-medium text-ink"
+        >
+          {writeError}
+        </p>
+      ) : null}
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-sm font-medium text-faint">Cadência</h1>
         <div className="flex rounded-full bg-surface p-1" role="group" aria-label="Período">
@@ -205,9 +213,7 @@ function TrackerApp() {
             />
           )}
 
-          <p className="mt-4 text-sm text-faint" role={writeError ? "alert" : undefined}>
-            {writeError ?? "Salvo neste aparelho."}
-          </p>
+          {writeError ? null : <p className="mt-4 text-sm text-faint">Salvo neste aparelho.</p>}
           <BackupActions />
         </>
       )}
