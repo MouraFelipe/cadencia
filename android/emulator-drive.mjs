@@ -29,10 +29,10 @@ function note(message) {
 }
 
 function currentFocus() {
-  const activity = adb(["shell", "dumpsys", "activity", "activities"]);
+  const activity = adb(["shell", "dumpsys", "activity", "activities"], { timeout: 8000 });
   const resumed = activity.split("\n").find((line) => /mResumedActivity|topResumedActivity/.test(line));
   if (resumed) return resumed;
-  const dump = adb(["shell", "dumpsys", "window"]);
+  const dump = adb(["shell", "dumpsys", "window"], { timeout: 8000 });
   return dump.split("\n").find((line) => /mCurrentFocus|mFocusedApp/.test(line)) ?? "";
 }
 
@@ -301,7 +301,7 @@ async function pickImport() {
         tap(file);
         await sleep(800);
         if (currentFocus().includes(PKG)) return;
-      } else if (tapMatching(xml, /^(Downloads|Download|Recent|Recents|Files|Arquivos)$/)) {
+      } else if (tapMatching(xml, /^(Downloads|Download|Recent|Recents|Files|Arquivos|Open|Select|Abrir|Selecionar)$/)) {
         await sleep(600);
         continue;
       } else {
@@ -403,35 +403,38 @@ async function main() {
   await waitText(afterExport, "sai deste aparelho");
   await clickButton(afterExport, "Apagar");
   await waitText(afterExport, "O que você repete");
-  await clickButton(afterExport, "Importar", true);
+  await clickButton(afterExport, "Importar");
+  afterExport.close();
   await pickImport();
-  await waitFocus((focus) => focus.includes(PKG), "de volta no app depois de importar");
-  await waitText(afterExport, "Substituir os dados?");
-  await clickButton(afterExport, "Substituir");
-  await waitLabel(afterExport, "Editar Ler");
-  const restored = await afterExport.evaluate("localStorage.getItem('cadencia-v1')");
+  const imported = await connect();
+  await waitText(imported, "Substituir os dados?");
+  await clickButton(imported, "Substituir");
+  await waitLabel(imported, "Editar Ler");
+  const restored = await imported.evaluate("localStorage.getItem('cadencia-v1')");
   if (!restored || !restored.includes("Ler")) throw new Error("a importação não gravou o hábito");
 
   note("voltar fecha a janela e o app continua");
-  await clickButton(afterExport, "Editar Ler");
-  await afterExport.evaluate(`new Promise((resolve) => {
+  await clickButton(imported, "Editar Ler");
+  await imported.evaluate(`new Promise((resolve, reject) => {
+    const started = Date.now();
     const check = () => {
       const state = history.state;
       if (state && state.cadenciaDialog != null) resolve(true);
+      else if (Date.now() - started > 5000) reject(new Error("a janela não entrou no histórico"));
       else setTimeout(check, 20);
     };
     check();
   })`);
   adb(["shell", "input", "keyevent", "4"]);
   for (let attempt = 0; attempt < 15; attempt += 1) {
-    const text = await pageText(afterExport);
+    const text = await pageText(imported);
     if (!text.includes("Editar hábito") && text.includes("Ler")) break;
     if (attempt === 14) throw new Error(`o voltar não fechou a janela ou saiu do app.\n${text.slice(0, 400)}`);
     await sleep(300);
   }
   const pid = adb(["shell", "pidof", PKG]).trim();
   if (!pid) throw new Error("o processo do app morreu no voltar");
-  afterExport.close();
+  imported.close();
 
   note("modo avião");
   try {

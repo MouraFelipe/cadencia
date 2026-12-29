@@ -14,6 +14,7 @@ export type BackupResult = { ok: true; data: BackupData } | { ok: false; error: 
 
 type AndroidBridge = {
   saveText?: (name: string, contents: string, mime: string) => void;
+  openText?: () => void;
 };
 
 function keepTimes(value: unknown, checks: CheckMap): TimesMap {
@@ -135,4 +136,19 @@ export function saveFile(filename: string, contents: string, mime: string) {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function openBackup(onText: (text: string) => void, onError: () => void, openWithInput: () => void) {
+  const bridge = (window as Window & { CadenciaAndroid?: AndroidBridge }).CadenciaAndroid;
+  if (bridge && typeof bridge.openText === "function") {
+    const host = window as Window & { __cadenciaOpenResult?: (text: string | false | null) => void };
+    host.__cadenciaOpenResult = (text) => {
+      delete host.__cadenciaOpenResult;
+      if (typeof text === "string") onText(text);
+      else if (text === false) onError();
+    };
+    bridge.openText();
+    return;
+  }
+  openWithInput();
 }

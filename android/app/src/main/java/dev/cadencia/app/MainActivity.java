@@ -20,18 +20,21 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.Map;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
     private static final String START = "https://appassets.androidplatform.net/index.html";
     private static final int FILE_REQUEST = 1;
     private static final int SAVE_REQUEST = 2;
+    private static final int OPEN_REQUEST = 3;
 
     private WebView webView;
     private ValueCallback<Uri[]> fileCallback;
@@ -137,6 +140,7 @@ public class MainActivity extends Activity {
             if (resultCode == RESULT_OK && data != null) writeSave(data.getData());
             else pendingSaveBody = null;
         }
+        if (requestCode == OPEN_REQUEST) readOpen(resultCode, data);
     }
 
     private void notifySave(boolean ok) {
@@ -186,6 +190,46 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public void openText() {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                try {
+                    startActivityForResult(intent, OPEN_REQUEST);
+                } catch (ActivityNotFoundException ignored) {
+                    deliverOpen(false);
+                }
+            });
+        }
+    }
+
+    private void readOpen(int resultCode, Intent data) {
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            deliverOpen(null);
+            return;
+        }
+        try (InputStream in = getContentResolver().openInputStream(data.getData())) {
+            if (in == null) throw new IOException("sem origem");
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[4096];
+            int read;
+            while ((read = in.read(chunk)) != -1) buffer.write(chunk, 0, read);
+            deliverOpen(buffer.toString(StandardCharsets.UTF_8.name()));
+        } catch (Exception ignored) {
+            deliverOpen(false);
+        }
+    }
+
+    private void deliverOpen(Object value) {
+        if (webView == null) return;
+        String argument = "null";
+        if (value instanceof String text) argument = JSONObject.quote(text);
+        else if (Boolean.FALSE.equals(value)) argument = "false";
+        String script = "window.__cadenciaOpenResult&&window.__cadenciaOpenResult(" + argument + ")";
+        webView.post(() -> webView.evaluateJavascript(script, null));
     }
 
     private final class FileClient extends WebChromeClient {

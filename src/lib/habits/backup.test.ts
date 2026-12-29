@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBackup, serializeBackup } from "./backup";
+import { parseBackup, serializeBackup, openBackup } from "./backup";
 import type { Habit } from "./logic";
 
 const habit: Habit = { id: "abc", name: "Ler", mark: "sage", createdOn: "2026-12-01" };
@@ -83,5 +83,56 @@ describe("P0-7 backup", () => {
     const body = JSON.parse(serializeBackup([habit], {})) as { version: number };
     body.version = 99;
     expect(parseBackup(JSON.stringify(body)).ok).toBe(false);
+  });
+
+  it("no Android pede o arquivo ao app e no navegador usa o campo de arquivo", () => {
+    const host = window as Window & {
+      CadenciaAndroid?: { openText: () => void };
+      __cadenciaOpenResult?: (text: string | false | null) => void;
+    };
+    const opened: string[] = [];
+    const errors: string[] = [];
+    let inputs = 0;
+    host.CadenciaAndroid = {
+      openText() {
+        host.__cadenciaOpenResult?.('{"app":"cadencia"}');
+      },
+    };
+    openBackup(
+      (text) => opened.push(text),
+      () => errors.push("erro"),
+      () => {
+        inputs += 1;
+      },
+    );
+    expect(opened).toEqual(['{"app":"cadencia"}']);
+    expect(inputs).toBe(0);
+
+    delete host.CadenciaAndroid;
+    openBackup(
+      (text) => opened.push(text),
+      () => errors.push("erro"),
+      () => {
+        inputs += 1;
+      },
+    );
+    expect(inputs).toBe(1);
+
+    host.CadenciaAndroid = {
+      openText() {
+        host.__cadenciaOpenResult?.(false);
+      },
+    };
+    openBackup(
+      () => opened.push("nao"),
+      () => errors.push("erro"),
+      () => {
+        inputs += 1;
+      },
+    );
+    expect(errors).toEqual(["erro"]);
+    expect(inputs).toBe(1);
+    delete host.CadenciaAndroid;
+    delete host.__cadenciaOpenResult;
   });
 });

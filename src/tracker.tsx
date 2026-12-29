@@ -32,7 +32,7 @@ import {
   type Habit,
   type MarkId,
 } from "./lib/habits/logic";
-import { parseBackup, saveFile, serializeBackup, type BackupData } from "./lib/habits/backup";
+import { openBackup, parseBackup, saveFile, serializeBackup, type BackupData } from "./lib/habits/backup";
 import { attachDialogBack } from "./lib/habits/dialog-back";
 import { continueFromRecovery, readRecovery, recoveryCanBeRead, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryPrompt, useRecoveryRaw, useWriteError } from "./lib/habits/store";
 
@@ -934,6 +934,17 @@ function BackupActions() {
     saveFile("cadencia.json", serializeBackup(habits, checks, times), "application/json");
   }
 
+  function acceptBackup(text: string) {
+    const parsed = parseBackup(text);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      setPending(null);
+      return;
+    }
+    setError(null);
+    setPending(parsed.data);
+  }
+
   async function onFile(file: File | undefined) {
     if (!file) return;
     let text = "";
@@ -944,14 +955,18 @@ function BackupActions() {
       setPending(null);
       return;
     }
-    const parsed = parseBackup(text);
-    if (!parsed.ok) {
-      setError(parsed.error);
-      setPending(null);
-      return;
-    }
-    setError(null);
-    setPending(parsed.data);
+    acceptBackup(text);
+  }
+
+  function importNow() {
+    openBackup(
+      acceptBackup,
+      () => {
+        setError("Não foi possível ler o arquivo.");
+        setPending(null);
+      },
+      () => fileRef.current?.click(),
+    );
   }
 
   return (
@@ -966,7 +981,7 @@ function BackupActions() {
         </button>
         <button
           type="button"
-          onClick={() => fileRef.current?.click()}
+          onClick={importNow}
           className="press h-11 rounded-full border border-line px-4 text-sm font-medium"
         >
           Importar

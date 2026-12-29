@@ -42,6 +42,9 @@ describe("10 Android simulado", () => {
     expect(viteConfig).toContain('target: "chrome83"');
     expect(workflow).not.toContain("keytool");
     expect(workflow).not.toMatch(/upload-artifact[\s\S]*app-debug/);
+    expect(activity).toContain("void openText()");
+    expect(activity).toContain("ACTION_OPEN_DOCUMENT");
+    expect(activity).toContain("JSONObject.quote");
   });
 
   it("lê a hierarquia mesmo se o uiautomator não termina com código zero", () => {
