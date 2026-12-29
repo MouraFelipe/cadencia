@@ -32,6 +32,7 @@ import {
   type Habit,
   type MarkId,
 } from "./lib/habits/logic";
+import { parseBackup, saveFile, serializeBackup, type BackupData } from "./lib/habits/backup";
 import { discardRecovery, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryRaw, useWriteError } from "./lib/habits/store";
 
 const MARK_CLASS: Record<MarkId, { bg: string; ring: string }> = {
@@ -207,6 +208,7 @@ function TrackerApp() {
           <p className="mt-4 text-sm text-faint" role={writeError ? "alert" : undefined}>
             {writeError ?? "Salvo neste aparelho."}
           </p>
+          <BackupActions />
         </>
       )}
 
@@ -330,6 +332,7 @@ function Empty({ onCreate }: { onCreate: () => void }) {
         <Plus className="size-5" />
         Criar hábito
       </button>
+      <BackupActions />
     </section>
   );
 }
@@ -874,6 +877,127 @@ function EditorDialog({
             )}
           </div>
         ) : null}
+      </div>
+    </dialog>
+  );
+}
+
+function BackupActions() {
+  const habits = useHabits((state) => state.habits);
+  const checks = useHabits((state) => state.checks);
+  const replaceAll = useHabits((state) => state.replaceAll);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<BackupData | null>(null);
+
+  function exportNow() {
+    saveFile("cadencia.json", serializeBackup(habits, checks), "application/json");
+  }
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    let text = "";
+    try {
+      text = await file.text();
+    } catch {
+      setError("Não foi possível ler o arquivo.");
+      setPending(null);
+      return;
+    }
+    const parsed = parseBackup(text);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      setPending(null);
+      return;
+    }
+    setError(null);
+    setPending(parsed.data);
+  }
+
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={exportNow}
+          className="press h-11 rounded-full border border-line px-4 text-sm font-medium"
+        >
+          Exportar
+        </button>
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          className="press h-11 rounded-full border border-line px-4 text-sm font-medium"
+        >
+          Importar
+        </button>
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        aria-label="Arquivo de backup"
+        className="sr-only"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          void onFile(file);
+        }}
+      />
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+      {pending ? (
+        <ImportDialog
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            replaceAll(pending.habits, pending.checks);
+            setPending(null);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ImportDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="sheet"
+      aria-labelledby="import-title"
+      onClose={onCancel}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
+      <div className="panel rounded-xl border border-line bg-surface p-4">
+        <h2 id="import-title" className="font-display text-2xl leading-tight tracking-tight">
+          Substituir os dados?
+        </h2>
+        <p className="mt-3 text-sm text-muted">
+          O que está neste aparelho sai e entra só o que está no arquivo. Dá para cancelar.
+        </p>
+        <div className="mt-6 flex gap-2">
+          <button type="button" onClick={onCancel} className="press h-12 flex-1 rounded-full border border-line font-medium">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="press h-12 flex-1 rounded-full bg-accent font-medium text-accent-fg"
+          >
+            Substituir
+          </button>
+        </div>
       </div>
     </dialog>
   );

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { parseBackup, serializeBackup } from "./backup";
 import { currentStreak } from "./logic";
 import { discardRecovery, getWriteError, handleStorageEvent, readRecovery, STORAGE_KEY, useHabits } from "./store";
 
@@ -184,5 +185,32 @@ describe("id do hábito sem crypto.randomUUID", () => {
     } finally {
       Object.defineProperty(cryptoObj, "randomUUID", { value: original, configurable: true });
     }
+  });
+});
+
+describe("P0-7 substituir dados", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    useHabits.setState({ habits: [], checks: {} });
+    await useHabits.persist.rehydrate();
+  });
+
+  it("não mexe nos hábitos quando o arquivo é inválido e troca tudo de uma vez quando é válido", () => {
+    useHabits.getState().addHabit("Ler", "sage", "2026-12-01");
+    const id = useHabits.getState().habits[0]!.id;
+    useHabits.getState().toggle(id, "2026-12-01");
+    const before = useHabits.getState();
+    expect(parseBackup("{").ok).toBe(false);
+    expect(useHabits.getState().habits).toEqual(before.habits);
+    expect(useHabits.getState().checks).toEqual(before.checks);
+
+    const parsed = parseBackup(
+      serializeBackup([{ id: "z", name: "Correr", mark: "sea", createdOn: "2026-12-02" }], { z: ["2026-12-02"] }),
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    useHabits.getState().replaceAll(parsed.data.habits, parsed.data.checks);
+    expect(useHabits.getState().habits).toEqual(parsed.data.habits);
+    expect(useHabits.getState().checks).toEqual({ z: ["2026-12-02"] });
   });
 });

@@ -24,6 +24,7 @@ type HabitState = {
   updateHabit: (id: string, patch: HabitPatch) => void;
   deleteHabit: (id: string) => void;
   toggle: (id: string, date: string) => void;
+  replaceAll: (habits: Habit[], checks: CheckMap) => void;
 };
 
 function sanitizeChecks(value: unknown, habits: readonly Habit[]): CheckMap {
@@ -279,6 +280,9 @@ export const useHabits = create<HabitState>()(
         if (next.length === 0) delete checks[id];
         else checks[id] = next;
         set({ checks });
+      },
+      replaceAll: (habits, checks) => {
+        set({ habits, checks });
       },
     }),
     {

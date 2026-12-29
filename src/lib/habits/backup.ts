@@ -1,0 +1,116 @@
+import { isDateKey, isMarkId, type CheckMap, type Habit } from "./logic";
+import { SCHEMA_VERSION } from "./store";
+
+const INVALID = "Este arquivo não é um backup do Cadência.";
+const NEWER = "Este arquivo foi feito por uma versão mais nova do Cadência.";
+
+export type BackupData = {
+  habits: Habit[];
+  checks: CheckMap;
+};
+
+export type BackupResult = { ok: true; data: BackupData } | { ok: false; error: string };
+
+type AndroidBridge = {
+  saveText?: (name: string, contents: string, mime: string) => void;
+};
+
+export function serializeBackup(habits: readonly Habit[], checks: CheckMap): string {
+  return JSON.stringify({
+    app: "cadencia",
+    version: SCHEMA_VERSION,
+    habits,
+    checks,
+  });
+}
+
+export function parseBackup(raw: string): BackupResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: INVALID };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false, error: INVALID };
+  const record = parsed as Record<string, unknown>;
+
+  let version = 0;
+  let habitsRaw: unknown;
+  let checksRaw: unknown;
+  if (record.app === "cadencia") {
+    if (typeof record.version !== "number") return { ok: false, error: INVALID };
+    version = record.version;
+    habitsRaw = record.habits;
+    checksRaw = record.checks;
+  } else if (record.state && typeof record.state === "object" && !Array.isArray(record.state)) {
+    version = typeof record.version === "number" ? record.version : 0;
+    const state = record.state as Record<string, unknown>;
+    habitsRaw = state.habits;
+    checksRaw = state.checks;
+  } else {
+    return { ok: false, error: INVALID };
+  }
+
+  if (version > SCHEMA_VERSION) return { ok: false, error: NEWER };
+  if (!Array.isArray(habitsRaw)) return { ok: false, error: INVALID };
+
+  const habits: Habit[] = [];
+  const ids = new Set<string>();
+  for (const item of habitsRaw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return { ok: false, error: INVALID };
+    const habit = item as Record<string, unknown>;
+    const name = typeof habit.name === "string" ? habit.name.trim().slice(0, 48) : "";
+    if (
+      typeof habit.id !== "string" ||
+      habit.id.length === 0 ||
+      ids.has(habit.id) ||
+      !name ||
+      typeof habit.createdOn !== "string" ||
+      !isDateKey(habit.createdOn)
+    ) {
+      return { ok: false, error: INVALID };
+    }
+    ids.add(habit.id);
+    habits.push({
+      id: habit.id,
+      name,
+      mark: isMarkId(habit.mark) ? habit.mark : "sage",
+      createdOn: habit.createdOn,
+    });
+  }
+
+  if (checksRaw == null) checksRaw = {};
+  if (!checksRaw || typeof checksRaw !== "object" || Array.isArray(checksRaw)) return { ok: false, error: INVALID };
+  const source = checksRaw as Record<string, unknown>;
+  const checks: CheckMap = {};
+  for (const id of ids) {
+    if (!(id in source) || source[id] == null) continue;
+    const dates = source[id];
+    if (!Array.isArray(dates)) return { ok: false, error: INVALID };
+    const unique = new Set<string>();
+    for (const date of dates) {
+      if (typeof date !== "string" || !isDateKey(date)) return { ok: false, error: INVALID };
+      unique.add(date);
+    }
+    if (unique.size > 0) checks[id] = [...unique].sort();
+  }
+
+  return { ok: true, data: { habits, checks } };
+}
+
+export function saveFile(filename: string, contents: string, mime: string) {
+  const bridge = (window as Window & { CadenciaAndroid?: AndroidBridge }).CadenciaAndroid;
+  if (bridge && typeof bridge.saveText === "function") {
+    bridge.saveText(filename, contents, mime);
+    return;
+  }
+  const blob = new Blob([contents], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
