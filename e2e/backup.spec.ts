@@ -13,6 +13,15 @@ test("P0-7 exportar, apagar e importar devolve o mesmo hábito", async ({ page }
     page.getByRole("button", { name: "Exportar" }).click(),
   ]);
   const raw = await readFile(await download.path(), "utf8");
+  const exported = JSON.parse(raw) as {
+    checks: Record<string, string[]>;
+    times: Record<string, Record<string, string>>;
+  };
+  const habitId = Object.keys(exported.times)[0];
+  expect(habitId).toBeTruthy();
+  const markedOn = Object.keys(exported.times[habitId!] ?? {})[0];
+  expect(exported.checks[habitId!]).toContain(markedOn);
+  expect(exported.times[habitId!]![markedOn!]).toMatch(/^([01]\d|2[0-3]):[0-5]\d$/);
 
   await page.getByRole("button", { name: "Editar Ler" }).click();
   await page.getByRole("button", { name: "Apagar hábito" }).click();
@@ -26,6 +35,9 @@ test("P0-7 exportar, apagar e importar devolve o mesmo hábito", async ({ page }
   });
   await page.getByRole("button", { name: "Substituir" }).click();
   await expect(page.getByRole("button", { name: "Desmarcar Ler hoje" })).toBeVisible();
+  const restored = await page.evaluate(() => localStorage.getItem("cadencia-v1"));
+  const saved = JSON.parse(restored!) as { state: { times: Record<string, Record<string, string>> } };
+  expect(saved.state.times[habitId!]![markedOn!]).toBe(exported.times[habitId!]![markedOn!]);
 });
 
 test("P0-7 arquivo inválido não substitui e a troca pede confirmação", async ({ page }) => {

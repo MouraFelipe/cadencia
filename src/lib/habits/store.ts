@@ -5,10 +5,13 @@ import {
   createId,
   isDateKey,
   isMarkId,
+  isTimeKey,
+  timeKey,
   todayKey,
   type CheckMap,
   type Habit,
   type MarkId,
+  type TimesMap,
 } from "./logic";
 
 type HabitPatch = {
@@ -20,11 +23,12 @@ type HabitPatch = {
 type HabitState = {
   habits: Habit[];
   checks: CheckMap;
+  times: TimesMap;
   addHabit: (name: string, mark: MarkId, createdOn: string) => void;
   updateHabit: (id: string, patch: HabitPatch) => void;
   deleteHabit: (id: string) => void;
   toggle: (id: string, date: string) => void;
-  replaceAll: (habits: Habit[], checks: CheckMap) => void;
+  replaceAll: (habits: Habit[], checks: CheckMap, times?: TimesMap) => void;
 };
 
 function sanitizeChecks(value: unknown, habits: readonly Habit[]): { checks: CheckMap; dropped: boolean } {
@@ -185,6 +189,23 @@ export function restoreRecovery() {
   notifyRecovery();
 }
 
+function sanitizeTimes(value: unknown, checks: CheckMap): TimesMap {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return {};
+  const source = value as Record<string, unknown>;
+  const times: TimesMap = {};
+  for (const id of Object.keys(checks)) {
+    const raw = source[id];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const entry: Record<string, string> = {};
+    for (const date of checks[id] ?? []) {
+      const time = (raw as Record<string, unknown>)[date];
+      if (typeof time === "string" && isTimeKey(time)) entry[date] = time;
+    }
+    if (Object.keys(entry).length > 0) times[id] = entry;
+  }
+  return times;
+}
+
 function normalizeHabits(value: unknown): { habits: Habit[]; dropped: boolean } {
   if (value == null) return { habits: [], dropped: false };
   if (!Array.isArray(value)) return { habits: [], dropped: true };
@@ -217,11 +238,16 @@ function normalizeHabits(value: unknown): { habits: Habit[]; dropped: boolean } 
   return { habits, dropped };
 }
 
-function normalizePersisted(state: unknown): { habits: Habit[]; checks: CheckMap; dropped: boolean } {
-  const raw = (state ?? {}) as { habits?: unknown; checks?: unknown };
+function normalizePersisted(state: unknown): { habits: Habit[]; checks: CheckMap; times: TimesMap; dropped: boolean } {
+  const raw = (state ?? {}) as { habits?: unknown; checks?: unknown; times?: unknown };
   const { habits, dropped } = normalizeHabits(raw.habits);
   const checks = sanitizeChecks(raw.checks, habits);
-  return { habits, checks: checks.checks, dropped: dropped || checks.dropped };
+  return {
+    habits,
+    checks: checks.checks,
+    times: sanitizeTimes(raw.times, checks.checks),
+    dropped: dropped || checks.dropped,
+  };
 }
 
 const storage = {
@@ -254,7 +280,7 @@ const storage = {
     const normalized = normalizePersisted(envelope.state);
     if (normalized.dropped) quarantine(raw);
     return JSON.stringify({
-      state: { habits: normalized.habits, checks: normalized.checks },
+      state: { habits: normalized.habits, checks: normalized.checks, times: normalized.times },
       version: SCHEMA_VERSION,
     });
   },
@@ -282,6 +308,7 @@ export const useHabits = create<HabitState>()(
     (set, get) => ({
       habits: [],
       checks: {},
+      times: {},
       addHabit: (name, mark, createdOn) => {
         const trimmed = name.trim().slice(0, 48);
         if (!trimmed) return;
@@ -315,15 +342,26 @@ export const useHabits = create<HabitState>()(
         const kept = (checks[id] ?? []).filter((date) => isDateKey(date) && date <= today);
         if (kept.length === 0) delete checks[id];
         else checks[id] = kept;
+        const times = { ...get().times };
+        const keptTimes: Record<string, string> = {};
+        for (const date of kept) {
+          const time = times[id]?.[date];
+          if (typeof time === "string" && isTimeKey(time)) keptTimes[date] = time;
+        }
+        if (Object.keys(keptTimes).length === 0) delete times[id];
+        else times[id] = keptTimes;
         set({
           habits: get().habits.map((habit) => (habit.id === id ? nextHabit : habit)),
           checks,
+          times,
         });
       },
       deleteHabit: (id) => {
         const checks = { ...get().checks };
         delete checks[id];
-        set({ habits: get().habits.filter((habit) => habit.id !== id), checks });
+        const times = { ...get().times };
+        delete times[id];
+        set({ habits: get().habits.filter((habit) => habit.id !== id), checks, times });
       },
       toggle: (id, date) => {
         const habit = get().habits.find((item) => item.id === id);
@@ -331,16 +369,21 @@ export const useHabits = create<HabitState>()(
         const today = todayKey();
         if (date < habit.createdOn || date > today) return;
         const current = get().checks[id] ?? [];
-        const next = current.includes(date)
-          ? current.filter((item) => item !== date)
-          : [...current, date].sort();
+        const marked = current.includes(date);
+        const next = marked ? current.filter((item) => item !== date) : [...current, date].sort();
         const checks = { ...get().checks };
         if (next.length === 0) delete checks[id];
         else checks[id] = next;
-        set({ checks });
+        const times = { ...get().times };
+        const entry = { ...(times[id] ?? {}) };
+        if (!marked && date === today) entry[date] = timeKey();
+        else delete entry[date];
+        if (Object.keys(entry).length === 0) delete times[id];
+        else times[id] = entry;
+        set({ checks, times });
       },
-      replaceAll: (habits, checks) => {
-        set({ habits, checks });
+      replaceAll: (habits, checks, times) => {
+        set({ habits, checks, times: sanitizeTimes(times ?? {}, checks) });
       },
     }),
     {
@@ -348,11 +391,14 @@ export const useHabits = create<HabitState>()(
       version: SCHEMA_VERSION,
       storage: createJSONStorage(() => storage),
       skipHydration: true,
-      partialize: (state) => ({ habits: state.habits, checks: state.checks }),
-      migrate: (persisted) => normalizePersisted(persisted),
+      partialize: (state) => ({ habits: state.habits, checks: state.checks, times: state.times }),
+      migrate: (persisted) => {
+        const normalized = normalizePersisted(persisted);
+        return { habits: normalized.habits, checks: normalized.checks, times: normalized.times };
+      },
       merge: (persisted, current) => {
         const normalized = normalizePersisted(persisted);
-        return { ...current, habits: normalized.habits, checks: normalized.checks };
+        return { ...current, habits: normalized.habits, checks: normalized.checks, times: normalized.times };
       },
     },
   ),

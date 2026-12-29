@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseBackup, serializeBackup } from "./backup";
-import { currentStreak } from "./logic";
+import { currentStreak, timeKey, todayKey, toKey } from "./logic";
 import { continueFromRecovery, FILE_SAVE_ERROR, getWriteError, handleStorageEvent, readRecovery, readRecoveryDismissed, recoveryCanBeRead, reportFileSave, restoreRecovery, STORAGE_KEY, useHabits } from "./store";
 
 describe("6 falha ao salvar o arquivo", () => {
@@ -261,8 +261,68 @@ describe("P0-7 substituir dados", () => {
     );
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    useHabits.getState().replaceAll(parsed.data.habits, parsed.data.checks);
+    useHabits.getState().replaceAll(parsed.data.habits, parsed.data.checks, parsed.data.times);
     expect(useHabits.getState().habits).toEqual(parsed.data.habits);
     expect(useHabits.getState().checks).toEqual({ z: ["2026-12-02"] });
+  });
+});
+
+function yesterdayKey(now = new Date()): string {
+  return toKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+}
+
+describe("9 hora da marcação", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    useHabits.setState({ habits: [], checks: {}, times: {} });
+    await useHabits.persist.rehydrate();
+  });
+
+  it("grava a hora no dia de hoje, não no dia passado, e apaga ao desmarcar", () => {
+    const today = todayKey();
+    const yesterday = yesterdayKey();
+    useHabits.getState().addHabit("Ler", "sage", yesterday);
+    const id = useHabits.getState().habits[0]!.id;
+    const before = timeKey();
+    useHabits.getState().toggle(id, today);
+    const after = timeKey();
+    const stored = useHabits.getState().times[id]?.[today];
+    expect([before, after]).toContain(stored);
+    useHabits.getState().toggle(id, yesterday);
+    expect(useHabits.getState().checks[id]).toEqual([yesterday, today].sort());
+    expect(useHabits.getState().times[id]?.[yesterday]).toBeUndefined();
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as { state: { times: Record<string, Record<string, string>> } };
+    expect(saved.state.times[id]?.[today]).toBe(stored);
+    useHabits.getState().toggle(id, today);
+    expect(useHabits.getState().checks[id]).toEqual([yesterday]);
+    expect(useHabits.getState().times[id]).toBeUndefined();
+    const cleared = JSON.parse(localStorage.getItem(STORAGE_KEY)!) as { state: { times: Record<string, unknown> } };
+    expect(cleared.state.times[id]).toBeUndefined();
+  });
+
+  it("marcações antigas sem hora continuam válidas e uma hora inválida não apaga o dia", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      envelope({
+        habits: [{ id: "abc", name: "Ler", mark: "sage", createdOn: "2026-12-20" }],
+        checks: { abc: ["2026-12-20", "2026-12-21"] },
+      }),
+    );
+    await useHabits.persist.rehydrate();
+    expect(useHabits.getState().checks.abc).toEqual(["2026-12-20", "2026-12-21"]);
+    expect(useHabits.getState().times).toEqual({});
+
+    localStorage.setItem(
+      STORAGE_KEY,
+      envelope({
+        habits: [{ id: "abc", name: "Ler", mark: "sage", createdOn: "2026-12-20" }],
+        checks: { abc: ["2026-12-20", "2026-12-21"] },
+        times: { abc: { "2026-12-20": "08:15", "2026-12-21": "99:99", "2026-12-22": "07:00" } },
+      }),
+    );
+    await useHabits.persist.rehydrate();
+    expect(useHabits.getState().checks.abc).toEqual(["2026-12-20", "2026-12-21"]);
+    expect(useHabits.getState().times).toEqual({ abc: { "2026-12-20": "08:15" } });
+    expect(readRecovery()).toBeNull();
   });
 });

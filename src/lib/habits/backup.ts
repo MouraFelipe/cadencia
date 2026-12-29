@@ -1,4 +1,4 @@
-import { isDateKey, isMarkId, type CheckMap, type Habit } from "./logic";
+import { isDateKey, isMarkId, type CheckMap, type Habit, type TimesMap } from "./logic";
 import { SCHEMA_VERSION } from "./store";
 
 const INVALID = "Este arquivo não é um backup do Cadência.";
@@ -7,6 +7,7 @@ const NEWER = "Este arquivo foi feito por uma versão mais nova do Cadência.";
 export type BackupData = {
   habits: Habit[];
   checks: CheckMap;
+  times: TimesMap;
 };
 
 export type BackupResult = { ok: true; data: BackupData } | { ok: false; error: string };
@@ -15,12 +16,30 @@ type AndroidBridge = {
   saveText?: (name: string, contents: string, mime: string) => void;
 };
 
-export function serializeBackup(habits: readonly Habit[], checks: CheckMap): string {
+function keepTimes(value: unknown, checks: CheckMap): TimesMap {
+  if (value == null || typeof value !== "object" || Array.isArray(value)) return {};
+  const source = value as Record<string, unknown>;
+  const times: TimesMap = {};
+  for (const id of Object.keys(checks)) {
+    const raw = source[id];
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const entry: Record<string, string> = {};
+    for (const date of checks[id] ?? []) {
+      const time = (raw as Record<string, unknown>)[date];
+      if (typeof time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(time)) entry[date] = time;
+    }
+    if (Object.keys(entry).length > 0) times[id] = entry;
+  }
+  return times;
+}
+
+export function serializeBackup(habits: readonly Habit[], checks: CheckMap, times: TimesMap = {}): string {
   return JSON.stringify({
     app: "cadencia",
     version: SCHEMA_VERSION,
     habits,
     checks,
+    times: keepTimes(times, checks),
   });
 }
 
@@ -37,16 +56,19 @@ export function parseBackup(raw: string): BackupResult {
   let version = 0;
   let habitsRaw: unknown;
   let checksRaw: unknown;
+  let timesRaw: unknown;
   if (record.app === "cadencia") {
     if (typeof record.version !== "number") return { ok: false, error: INVALID };
     version = record.version;
     habitsRaw = record.habits;
     checksRaw = record.checks;
+    timesRaw = record.times;
   } else if (record.state && typeof record.state === "object" && !Array.isArray(record.state)) {
     version = typeof record.version === "number" ? record.version : 0;
     const state = record.state as Record<string, unknown>;
     habitsRaw = state.habits;
     checksRaw = state.checks;
+    timesRaw = state.times;
   } else {
     return { ok: false, error: INVALID };
   }
@@ -95,7 +117,7 @@ export function parseBackup(raw: string): BackupResult {
     if (unique.size > 0) checks[id] = [...unique].sort();
   }
 
-  return { ok: true, data: { habits, checks } };
+  return { ok: true, data: { habits, checks, times: keepTimes(timesRaw, checks) } };
 }
 
 export function saveFile(filename: string, contents: string, mime: string) {

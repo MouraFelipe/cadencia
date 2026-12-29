@@ -18,6 +18,7 @@ export type Habit = {
 };
 
 export type CheckMap = Record<string, string[]>;
+export type TimesMap = Record<string, Record<string, string>>;
 
 export const WEEKDAY_LONG = [
   "domingo",
@@ -80,6 +81,16 @@ export function toKey(date: Date): string {
 
 export function todayKey(now = new Date()): string {
   return toKey(now);
+}
+
+export function timeKey(now = new Date()): string {
+  const hour = String(now.getHours()).padStart(2, "0");
+  const minute = String(now.getMinutes()).padStart(2, "0");
+  return `${hour}:${minute}`;
+}
+
+export function isTimeKey(value: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
 
 export function createId(): string {

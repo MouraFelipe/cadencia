@@ -923,6 +923,7 @@ function EditorDialog({
 function BackupActions() {
   const habits = useHabits((state) => state.habits);
   const checks = useHabits((state) => state.checks);
+  const times = useHabits((state) => state.times);
   const replaceAll = useHabits((state) => state.replaceAll);
   const original = useRecoveryRaw();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -930,7 +931,7 @@ function BackupActions() {
   const [pending, setPending] = useState<BackupData | null>(null);
 
   function exportNow() {
-    saveFile("cadencia.json", serializeBackup(habits, checks), "application/json");
+    saveFile("cadencia.json", serializeBackup(habits, checks, times), "application/json");
   }
 
   async function onFile(file: File | undefined) {
@@ -1001,7 +1002,7 @@ function BackupActions() {
         <ImportDialog
           onCancel={() => setPending(null)}
           onConfirm={() => {
-            replaceAll(pending.habits, pending.checks);
+            replaceAll(pending.habits, pending.checks, pending.times);
             setPending(null);
           }}
         />
