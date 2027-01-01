@@ -1,7 +1,9 @@
 import { Check } from "lucide-react";
 import { cn } from "./lib/cn";
-import { todayKey, todayPhrase, type Habit, type MarkId } from "./lib/habits/logic";
-import { useHabits, useHabitsHydrated } from "./lib/habits/store";
+import { todayPhrase, type Habit, type MarkId } from "./lib/habits/logic";
+import { useHabits } from "./lib/habits/store";
+import { useToday } from "./lib/habits/today";
+import { WriteError } from "./write-error";
 
 const MARK_CLASS: Record<MarkId, string> = {
   sage: "bg-mark-sage",
@@ -12,22 +14,17 @@ const MARK_CLASS: Record<MarkId, string> = {
 };
 
 export function Widget() {
-  const ready = useHabitsHydrated();
-  if (!ready) return <div className="p-4 text-sm text-faint">Carregando…</div>;
-  return <WidgetView />;
-}
-
-function WidgetView() {
   const habits = useHabits((s) => s.habits);
   const checks = useHabits((s) => s.checks);
   const toggle = useHabits((s) => s.toggle);
-  const today = todayKey();
+  const today = useToday();
 
   const due = habits.filter((h) => h.createdOn <= today);
   const done = due.filter((h) => (checks[h.id] ?? []).includes(today)).length;
 
   return (
     <div className="min-h-dvh bg-bg p-4 text-fg">
+      <WriteError />
       <header className="mb-4 flex items-baseline justify-between">
         <h1 className="text-sm font-medium text-faint">Cadência</h1>
         <p className="text-sm tabular-nums">

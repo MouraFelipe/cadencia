@@ -18,6 +18,7 @@ export type Habit = {
 };
 
 export type CheckMap = Record<string, string[]>;
+export type TimesMap = Record<string, Record<string, string>>;
 
 export const WEEKDAY_LONG = [
   "domingo",
@@ -80,6 +81,42 @@ export function toKey(date: Date): string {
 
 export function todayKey(now = new Date()): string {
   return toKey(now);
+}
+
+export function timeKey(now = new Date()): string {
+  const hour = String(now.getHours()).padStart(2, "0");
+  const minute = String(now.getMinutes()).padStart(2, "0");
+  return `${hour}:${minute}`;
+}
+
+export function isTimeKey(value: string): boolean {
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+
+export function createId(): string {
+  const webCrypto = globalThis.crypto;
+  if (webCrypto && typeof webCrypto.randomUUID === "function") return webCrypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (webCrypto && typeof webCrypto.getRandomValues === "function") webCrypto.getRandomValues(bytes);
+  else {
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
+  }
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function msUntilNextMidnight(now = new Date()): number {
+  const next = new Date(now);
+  next.setHours(24, 0, 0, 0);
+  return Math.max(1, next.getTime() - now.getTime());
+}
+
+export function advanceClock(previousToday: string, anchor: string, now = new Date()): { today: string; anchor: string } {
+  const today = todayKey(now);
+  if (today === previousToday) return { today, anchor };
+  return { today, anchor: anchor === previousToday ? today : anchor };
 }
 
 export function parseKey(key: string): Date {
@@ -177,20 +214,20 @@ export function formatWeekLabel(start: string): string {
   return `${a.getDate()} ${ma} ${a.getFullYear()} – ${b.getDate()} ${mb} ${b.getFullYear()}`;
 }
 
-export function currentStreak(dates: readonly string[], today: string): number {
+export function currentStreak(dates: readonly string[], today: string, createdOn = "0000-01-01"): number {
   const set = new Set(dates);
   let cursor = set.has(today) ? today : addDays(today, -1);
   let count = 0;
-  while (set.has(cursor)) {
+  while (cursor >= createdOn && set.has(cursor)) {
     count += 1;
     cursor = addDays(cursor, -1);
   }
   return count;
 }
 
-export function bestStreak(dates: readonly string[]): number {
-  if (dates.length === 0) return 0;
-  const sorted = [...new Set(dates)].sort();
+export function bestStreak(dates: readonly string[], createdOn = "0000-01-01"): number {
+  const sorted = [...new Set(dates)].filter((date) => date >= createdOn).sort();
+  if (sorted.length === 0) return 0;
   let best = 1;
   let run = 1;
   for (let index = 1; index < sorted.length; index += 1) {

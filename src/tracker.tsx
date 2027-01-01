@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Check, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import { cn } from "./lib/cn";
 import {
@@ -7,6 +7,7 @@ import {
   WEEKDAY_NARROW,
   addDays,
   addMonths,
+  advanceClock,
   bestStreak,
   cap,
   currentStreak,
@@ -30,7 +31,12 @@ import {
   type Habit,
   type MarkId,
 } from "./lib/habits/logic";
-import { useHabits, useHabitsHydrated } from "./lib/habits/store";
+import { openBackup, parseBackup, saveFile, serializeBackup, type BackupData } from "./lib/habits/backup";
+import { attachDialogBack } from "./lib/habits/dialog-back";
+import { continueFromRecovery, readRecovery, recoveryCanBeRead, restoreRecovery, useHabits, useHabitsHydrated, useRecoveryPrompt, useRecoveryRaw, useWriteError } from "./lib/habits/store";
+import { watchDay } from "./lib/habits/today";
+import { Widget } from "./widget";
+import { WriteError } from "./write-error";
 
 const MARK_CLASS: Record<MarkId, { bg: string; ring: string }> = {
   sage: { bg: "bg-mark-sage", ring: "ring-mark-sage" },
@@ -45,21 +51,42 @@ const GRID = "grid grid-cols-7 gap-1";
 type EditorState = { kind: "create" } | { kind: "edit"; id: string } | null;
 type View = "week" | "month";
 
+function watchHash(onChange: () => void) {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+}
+
 export function Tracker() {
   const ready = useHabitsHydrated();
+  const recovery = useRecoveryPrompt();
+  const hash = useSyncExternalStore(watchHash, () => window.location.hash);
   if (!ready) return <Loading />;
-  return <TrackerApp />;
+  if (recovery) return <RecoveryScreen />;
+  return hash === "#widget" ? <Widget /> : <TrackerApp />;
 }
 
 function TrackerApp() {
   const habits = useHabits((state) => state.habits);
   const checks = useHabits((state) => state.checks);
   const toggle = useHabits((state) => state.toggle);
-  const today = todayKey();
+  const writeError = useWriteError();
+  const [today, setToday] = useState(todayKey);
   const [view, setView] = useState<View>("week");
   const [anchor, setAnchor] = useState(today);
   const [editor, setEditor] = useState<EditorState>(null);
   const [day, setDay] = useState<string | null>(null);
+
+  useEffect(
+    () =>
+      watchDay(() => {
+        setToday((previous) => {
+          const next = advanceClock(previous, anchor);
+          if (next.anchor !== anchor) setAnchor(next.anchor);
+          return next.today;
+        });
+      }),
+    [anchor],
+  );
 
   const weekStart = startOfWeek(anchor);
   const weekEnd = addDays(weekStart, 6);
@@ -84,6 +111,7 @@ function TrackerApp() {
 
   return (
     <Shell pad={habits.length > 0}>
+      <WriteError />
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-sm font-medium text-faint">Cadência</h1>
         <div className="flex rounded-full bg-surface p-1" role="group" aria-label="Período">
@@ -97,7 +125,7 @@ function TrackerApp() {
       </header>
 
       <div className="mt-6">
-        <p className="font-display text-4xl leading-none tracking-tight tabular-nums">
+        <p data-testid="today" className="font-display text-4xl leading-none tracking-tight tabular-nums">
           {parseKey(today).getDate()}
         </p>
         <p className="mt-2 text-sm text-muted">
@@ -169,7 +197,8 @@ function TrackerApp() {
             />
           )}
 
-          <p className="mt-4 text-sm text-faint">Salvo neste aparelho.</p>
+          {writeError ? null : <p className="mt-4 text-sm text-faint">Salvo neste aparelho.</p>}
+          <BackupActions />
         </>
       )}
 
@@ -220,6 +249,53 @@ function Shell({ children, pad = false }: { children: ReactNode; pad?: boolean }
   );
 }
 
+function RecoveryScreen() {
+  const raw = readRecovery();
+  const canRestore = raw != null && recoveryCanBeRead(raw);
+  return (
+    <Shell>
+      <h1 className="text-sm font-medium text-faint">Cadência</h1>
+      <section className="mt-8 rounded-lg bg-surface p-4">
+        <h2 className="font-display text-3xl leading-tight tracking-tight">Não foi possível ler tudo</h2>
+        <p className="mt-3 text-sm text-muted">
+          Guardamos uma cópia do que estava neste aparelho. Continuar fica com o que deu para aproveitar e a cópia original permanece aqui.
+        </p>
+        <div className="mt-6 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const copy = readRecovery();
+              if (copy != null) saveFile("cadencia-original.json", copy, "application/json");
+            }}
+            className="press h-12 rounded-full border border-line font-medium"
+          >
+            Exportar cópia
+          </button>
+          {canRestore ? (
+            <button
+              type="button"
+              onClick={() => {
+                restoreRecovery();
+                window.location.reload();
+              }}
+              className="press h-12 rounded-full bg-accent font-medium text-accent-fg"
+            >
+              Restaurar cópia
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => continueFromRecovery()}
+            className="press h-12 rounded-full border border-line font-medium"
+          >
+            Continuar
+          </button>
+        </div>
+      </section>
+    </Shell>
+  );
+}
+
 function Loading() {
   return (
     <Shell>
@@ -260,6 +336,7 @@ function Empty({ onCreate }: { onCreate: () => void }) {
         <Plus className="size-5" />
         Criar hábito
       </button>
+      <BackupActions />
     </section>
   );
 }
@@ -347,7 +424,7 @@ function WeekBoard({
         {habits.map((habit) => {
           const dates = checks[habit.id] ?? [];
           const set = new Set(dates);
-          const streak = currentStreak(dates, today);
+          const streak = currentStreak(dates, today, habit.createdOn);
           const checkedToday = set.has(today) && habit.createdOn <= today;
           return (
             <li key={habit.id} className="rounded-lg bg-surface py-3">
@@ -489,7 +566,7 @@ function MonthBoard({
           const dates = checks[habit.id] ?? [];
           const month = tally([habit], checks, from, to, today);
           const rate = percent(month.done, month.total);
-          const streak = currentStreak(dates, today);
+          const streak = currentStreak(dates, today, habit.createdOn);
           return (
             <li key={habit.id}>
               <button
@@ -529,6 +606,21 @@ function MonthBoard({
   );
 }
 
+function useDialogBack(onClose: () => void) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    return attachDialogBack({
+      history,
+      onClose: () => onCloseRef.current(),
+      setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+      clearTimeout: (id) => window.clearTimeout(id),
+      addEventListener: (type, fn) => window.addEventListener(type, fn),
+      removeEventListener: (type, fn) => window.removeEventListener(type, fn),
+    });
+  }, []);
+}
+
 function DayDialog({
   date,
   today,
@@ -545,6 +637,7 @@ function DayDialog({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useDialogBack(onClose);
   const eligible = habits.filter((habit) => habit.createdOn <= date && date <= today);
 
   useEffect(() => {
@@ -623,6 +716,7 @@ function EditorDialog({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  useDialogBack(onClose);
   const nameId = useId();
   const dateId = useId();
   const addHabit = useHabits((state) => state.addHabit);
@@ -633,8 +727,8 @@ function EditorDialog({
   const [createdOn, setCreatedOn] = useState(habit?.createdOn ?? today);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const creating = habit === null;
-  const streak = currentStreak(dates, today);
-  const record = bestStreak(dates);
+  const streak = currentStreak(dates, today, createdOn);
+  const record = bestStreak(dates, createdOn);
   const all = habit ? tally([habit], { [habit.id]: dates }, habit.createdOn, today, today) : null;
   const last30 = habit ? tally([habit], { [habit.id]: dates }, addDays(today, -29), today, today) : null;
   const trimmed = name.trim();
@@ -804,6 +898,154 @@ function EditorDialog({
             )}
           </div>
         ) : null}
+      </div>
+    </dialog>
+  );
+}
+
+function BackupActions() {
+  const habits = useHabits((state) => state.habits);
+  const checks = useHabits((state) => state.checks);
+  const times = useHabits((state) => state.times);
+  const replaceAll = useHabits((state) => state.replaceAll);
+  const original = useRecoveryRaw();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<BackupData | null>(null);
+
+  function exportNow() {
+    saveFile("cadencia.json", serializeBackup(habits, checks, times), "application/json");
+  }
+
+  function acceptBackup(text: string) {
+    const parsed = parseBackup(text);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      setPending(null);
+      return;
+    }
+    setError(null);
+    setPending(parsed.data);
+  }
+
+  async function onFile(file: File | undefined) {
+    if (!file) return;
+    let text = "";
+    try {
+      text = await file.text();
+    } catch {
+      setError("Não foi possível ler o arquivo.");
+      setPending(null);
+      return;
+    }
+    acceptBackup(text);
+  }
+
+  function importNow() {
+    openBackup(
+      acceptBackup,
+      () => {
+        setError("Não foi possível ler o arquivo.");
+        setPending(null);
+      },
+      () => fileRef.current?.click(),
+    );
+  }
+
+  return (
+    <div className="mt-4">
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={exportNow}
+          className="press h-11 rounded-full border border-line px-4 text-sm font-medium"
+        >
+          Exportar
+        </button>
+        <button
+          type="button"
+          onClick={importNow}
+          className="press h-11 rounded-full border border-line px-4 text-sm font-medium"
+        >
+          Importar
+        </button>
+        {original ? (
+          <button
+            type="button"
+            onClick={() => saveFile("cadencia-original.json", original, "application/json")}
+            className="press h-11 rounded-full border border-line px-4 text-sm font-medium"
+          >
+            Exportar cópia original
+          </button>
+        ) : null}
+      </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="application/json,.json"
+        aria-label="Arquivo de backup"
+        className="sr-only"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          void onFile(file);
+        }}
+      />
+      {error ? (
+        <p role="alert" className="mt-3 text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+      {pending ? (
+        <ImportDialog
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            replaceAll(pending.habits, pending.checks, pending.times);
+            setPending(null);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function ImportDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useDialogBack(onCancel);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="sheet"
+      aria-labelledby="import-title"
+      onClose={onCancel}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onCancel();
+      }}
+    >
+      <div className="panel rounded-xl border border-line bg-surface p-4">
+        <h2 id="import-title" className="font-display text-2xl leading-tight tracking-tight">
+          Substituir os dados?
+        </h2>
+        <p className="mt-3 text-sm text-muted">
+          O que está neste aparelho sai e entra só o que está no arquivo. Dá para cancelar.
+        </p>
+        <div className="mt-6 flex gap-2">
+          <button type="button" onClick={onCancel} className="press h-12 flex-1 rounded-full border border-line font-medium">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="press h-12 flex-1 rounded-full bg-accent font-medium text-accent-fg"
+          >
+            Substituir
+          </button>
+        </div>
       </div>
     </dialog>
   );
